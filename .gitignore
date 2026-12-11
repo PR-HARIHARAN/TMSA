@@ -5,3 +5,22 @@
 
 # Local planning doc (excluded from public repo per user instruction)
 masterplan.md
+
+# Python / uv / tooling
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+dist/
+build/
+coverage.xml
+.coverage
+
+# Local databases / logs
+*.db
+*.sqlite*
+logs/

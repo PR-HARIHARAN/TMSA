@@ -1,0 +1,11 @@
+{
+  "Date": "Fri, 11 Dec 2026 19:15:11 GMT",
+  "Content-Type": "application/json; charset=utf8",
+  "Content-Length": "13917",
+  "Connection": "close",
+  "Server": "nginx/1.28.3",
+  "Vary": "Content-Type",
+  "Access-Control-Allow-Headers": "Origin, X-Requested-With, Content-Type, Accept",
+  "Access-Control-Allow-Origin": "*",
+  "X-Catalyst": "5.90132"
+}

@@ -1,0 +1,335 @@
+{
+  "count": 596,
+  "results": [
+    {
+      "longitude": -0.097364,
+      "created": "2026-11-17T19:59:37Z",
+      "redirect_url": "https://www.adzuna.co.uk/jobs/details/5969341798?utm_medium=api&utm_source=7debe44e",
+      "category": {
+        "label": "IT Jobs",
+        "tag": "it-jobs",
+        "__CLASS__": "Adzuna::API::Response::Category"
+      },
+      "salary_min": 130000,
+      "location": {
+        "area": [
+          "UK",
+          "London",
+          "Central London",
+          "St Paul's"
+        ],
+        "display_name": "St Paul's, Central London",
+        "__CLASS__": "Adzuna::API::Response::Location"
+      },
+      "id": "5969341798",
+      "salary_max": 156000,
+      "contract_time": "full_time",
+      "salary_is_predicted": "0",
+      "title": "Data Analyst",
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "description": ". Data Analyst - Banking / Operational Excellence Contract: Initial 16 weeks, with strong potential for extension Start Date: ASAP Location: London - City Level: Consultant / Senior Consultant equivalent The Role We are seeking an experienced Data Analyst to support an operational excellence programme within a major bank. Working directly with the Relationship Management Lead and wider banking teams, you will play a critical role in driving a data-led transformation, identifying operational ine\u2026",
+      "company": {
+        "__CLASS__": "Adzuna::API::Response::Company",
+        "display_name": "SR2 REC LTD"
+      },
+      "latitude": 51.514616,
+      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTk2OTM0MTc5OCIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.RS72fnCyqWqr9POd6m1HnNKWgXe9JnBAYU0YNw5YB1Q"
+    },
+    {
+      "longitude": -0.139134,
+      "created": "2026-11-17T07:20:01Z",
+      "redirect_url": "https://www.adzuna.co.uk/jobs/details/5968768358?utm_medium=api&utm_source=7debe44e",
+      "category": {
+        "__CLASS__": "Adzuna::API::Response::Category",
+        "tag": "it-jobs",
+        "label": "IT Jobs"
+      },
+      "salary_min": 208000,
+      "contract_type": "contract",
+      "location": {
+        "area": [
+          "UK",
+          "London"
+        ],
+        "display_name": "London, UK",
+        "__CLASS__": "Adzuna::API::Response::Location"
+      },
+      "contract_time": "full_time",
+      "salary_is_predicted": "0",
+      "salary_max": 221000,
+      "id": "5968768358",
+      "title": "Data Analyst",
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "description": "Senior Markets Data Analysts | Front Office London Initial 9 months - Inside IR35 Target start: Early December 2026 When a trading desk challenges a number, can you trace it back through the data, work out what the model was meant to do and explain where it went wrong? SR2 Consulting is looking for two senior analysts to support a data remediation programme at a global investment bank. You'll work directly with Front Office stakeholders to investigate quality issues in existing Markets datasets\u2026",
+      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJzIjoiWG9hRUw1ZjE4Ukd4Y0xTTEM1bkFEZyIsImkiOiI1OTY4NzY4MzU4In0.Mn3hJQoVgDAGtcz9zrZohtXTcZRcJa9OgZw-1BLVVfQ",
+      "company": {
+        "__CLASS__": "Adzuna::API::Response::Company",
+        "display_name": "SR2 REC LTD"
+      },
+      "latitude": 51.503378
+    },
+    {
+      "title": "Data Analyst",
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "description": "About Us: Solirius Reply , part of the Reply Group , is a technology consultancy and digital transformation partner that helps organisations solve complex challenges through strategy, design, engineering, and delivery. We work closely with our clients to deliver secure, accessible, user-focused services that evolve with their needs. By combining deep technical expertise with people-centred design, we create solutions that deliver meaningful, lasting impact. Our consultants partner directly with\u2026",
+      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTk2MTY4Njc3MCIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.kcolAI2KzhCgYfSnsl-JnacwsxbRy_JWkml-RdXQLtw",
+      "company": {
+        "display_name": "Solirius Reply",
+        "__CLASS__": "Adzuna::API::Response::Company"
+      },
+      "latitude": 51.503378,
+      "longitude": -0.139134,
+      "created": "2026-11-11T13:47:27Z",
+      "category": {
+        "tag": "it-jobs",
+        "__CLASS__": "Adzuna::API::Response::Category",
+        "label": "IT Jobs"
+      },
+      "salary_min": 40000,
+      "redirect_url": "https://www.adzuna.co.uk/jobs/details/5961686770?utm_medium=api&utm_source=7debe44e",
+      "location": {
+        "__CLASS__": "Adzuna::API::Response::Location",
+        "area": [
+          "UK",
+          "London"
+        ],
+        "display_name": "London, UK"
+      },
+      "contract_time": "full_time",
+      "salary_is_predicted": "0",
+      "salary_max": 85000,
+      "id": "5961686770"
+    },
+    {
+      "created": "2026-08-17T16:58:53Z",
+      "longitude": -0.139134,
+      "category": {
+        "tag": "it-jobs",
+        "__CLASS__": "Adzuna::API::Response::Category",
+        "label": "IT Jobs"
+      },
+      "redirect_url": "https://www.adzuna.co.uk/jobs/details/5845316773?utm_medium=api&utm_source=7debe44e",
+      "salary_min": 50452.18,
+      "location": {
+        "__CLASS__": "Adzuna::API::Response::Location",
+        "area": [
+          "UK",
+          "London"
+        ],
+        "display_name": "London, UK"
+      },
+      "salary_max": 50452.18,
+      "id": "5845316773",
+      "salary_is_predicted": "1",
+      "contract_time": "full_time",
+      "title": "Data Analyst",
+      "description": "This is a newly created role sitting at the intersection of Commercial Finance, Growth and Technology. The successful candidate will become the go-to person for turning raw data into reporting and trend analysis that drives commercial and growth decision-making across the business, spanning customer, membership, trade, and operational performance. This role is being created at a pivotal moment. We are in a high growth stage, mid-migration to a new data warehouse, consolidating reporting across \u2026",
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "latitude": 51.503378,
+      "company": {
+        "display_name": "Hulcan",
+        "__CLASS__": "Adzuna::API::Response::Company"
+      },
+      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTg0NTMxNjc3MyIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.wYtxYeEHIUrtXhMQYzacPNBwL2mmKKdt48diunK38Fc"
+    },
+    {
+      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJzIjoiWG9hRUw1ZjE4Ukd4Y0xTTEM1bkFEZyIsImkiOiI1OTk0NDA4NDAzIn0.nJ-BuRkUwRu3mw18SBX30-NTdgiS-ocmcXv1QylVBgQ",
+      "latitude": 51.53093,
+      "company": {
+        "display_name": "Universal Music",
+        "__CLASS__": "Adzuna::API::Response::Company"
+      },
+      "description": "Music is Universal It\u2019s the passionate and dedicated team at Universal Music who help make us the world\u2019s leading music company. From A&R to finance, legal to digital, sales to marketing, Universal Music is the place to grow and develop your career within a truly commercial and innovative business that leads in everything it does. Everyone is welcome to apply for our roles, and we are determined to ensure that no applicant or employee receives less favourable treatment because of gender, race, \u2026",
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "title": "Data Analyst",
+      "salary_is_predicted": "1",
+      "contract_time": "full_time",
+      "id": "5994408403",
+      "salary_max": 41900.78,
+      "contract_type": "permanent",
+      "location": {
+        "display_name": "Kings Cross, Central London",
+        "area": [
+          "UK",
+          "London",
+          "Central London",
+          "Kings Cross"
+        ],
+        "__CLASS__": "Adzuna::API::Response::Location"
+      },
+      "category": {
+        "label": "IT Jobs",
+        "tag": "it-jobs",
+        "__CLASS__": "Adzuna::API::Response::Category"
+      },
+      "salary_min": 41900.78,
+      "redirect_url": "https://www.adzuna.co.uk/jobs/land/ad/5994408403?se=XoaEL5f18RGxcLSLC5nADg&utm_medium=api&utm_source=7debe44e&v=AC66B1491DDF7CA260ABABBB894DCD82E51B890A",
+      "created": "2026-12-08T10:16:39Z",
+      "longitude": -0.12265
+    },
+    {
+      "salary_min": 45084.22,
+      "category": {
+        "__CLASS__": "Adzuna::API::Response::Category",
+        "tag": "it-jobs",
+        "label": "IT Jobs"
+      },
+      "redirect_url": "https://www.adzuna.co.uk/jobs/land/ad/5994412675?se=XoaEL5f18RGxcLSLC5nADg&utm_medium=api&utm_source=7debe44e&v=D8B5759543E5781B8CC9925EF68FB84DFBD688F1",
+      "longitude": -0.12265,
+      "created": "2026-12-08T10:20:09Z",
+      "id": "5994412675",
+      "salary_max": 45084.22,
+      "contract_time": "full_time",
+      "salary_is_predicted": "1",
+      "location": {
+        "area": [
+          "UK",
+          "London",
+          "Central London",
+          "Kings Cross"
+        ],
+        "display_name": "Kings Cross, Central London",
+        "__CLASS__": "Adzuna::API::Response::Location"
+      },
+      "contract_type": "permanent",
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "description": "Music is Universal It\u2019s the passionate and dedicated team at Universal Music who help make us the world\u2019s leading music company. From A&R to finance, legal to digital, sales to marketing, Universal Music is the place to grow and develop your career within a truly commercial and innovative business that leads in everything it does. Everyone is welcome to apply for our roles, and we are determined to ensure that no applicant or employee receives less favourable treatment because of gender, race, \u2026",
+      "title": "Data Analyst",
+      "company": {
+        "__CLASS__": "Adzuna::API::Response::Company",
+        "display_name": "Universal Music"
+      },
+      "latitude": 51.53093,
+      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTk5NDQxMjY3NSIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.YcugilSQ7tPQ16LUDYrfYudGy7VQtnOyjv46MqFwlNE"
+    },
+    {
+      "latitude": 51.523772,
+      "company": {
+        "__CLASS__": "Adzuna::API::Response::Company",
+        "display_name": "Technify Talent Limited"
+      },
+      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTk5MzcxNzM3MCIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.YDrWuBFUdIDn-Px3UmlUwaSt0RU5E0WbabMiw9ZNj0I",
+      "description": "Data Analyst \u2013 Sports Media & Advertising We are hands-on Data Analyst to build dashboards and reports across two areas: ad impressions and audience analytics. You\u2019ll bring together data from multiple sources to help commercial teams understand advertising performance, audience behaviour and brand metrics. Our client has historically used custom-built reporting tools. Experience with Power BI, Tableau or a similar BI tool is welcome. What you\u2019ll do * Assemble, clean and validate data from multi\u2026",
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "title": "Data Analyst",
+      "salary_max": 117000,
+      "id": "5993717370",
+      "salary_is_predicted": "0",
+      "location": {
+        "area": [
+          "UK",
+          "London",
+          "Central London",
+          "Farringdon"
+        ],
+        "display_name": "Farringdon, Central London",
+        "__CLASS__": "Adzuna::API::Response::Location"
+      },
+      "contract_type": "contract",
+      "redirect_url": "https://www.adzuna.co.uk/jobs/land/ad/5993717370?se=XoaEL5f18RGxcLSLC5nADg&utm_medium=api&utm_source=7debe44e&v=D9019B208AD183F71EA46A756D43944182C75BCC",
+      "salary_min": 104000,
+      "category": {
+        "label": "IT Jobs",
+        "tag": "it-jobs",
+        "__CLASS__": "Adzuna::API::Response::Category"
+      },
+      "created": "2026-12-07T22:04:06Z",
+      "longitude": -0.103815
+    },
+    {
+      "created": "2026-12-11T16:10:55Z",
+      "title": "Data Analyst",
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "redirect_url": "https://www.adzuna.co.uk/jobs/land/ad/5999891191?se=XoaEL5f18RGxcLSLC5nADg&utm_medium=api&utm_source=7debe44e&v=425786561BDDEB0E6A90A45588FB7119CEAD72F2",
+      "salary_min": 38000,
+      "category": {
+        "tag": "it-jobs",
+        "__CLASS__": "Adzuna::API::Response::Category",
+        "label": "IT Jobs"
+      },
+      "description": "Analytics Engineer / Data Analyst London | Hybrid Working | Permanent Profectus Recruitment is partnering with an established organisation looking to strengthen its data and analytics function with the appointment of an Analytics Engineer / Data Analyst. This is a varied role for someone who enjoys getting hands-on with data, building useful reporting solutions and finding smarter ways to work. You'll have the opportunity to take ownership of key analytical projects, improve existing processes \u2026",
+      "contract_type": "permanent",
+      "location": {
+        "area": [
+          "UK",
+          "London"
+        ],
+        "display_name": "London, UK",
+        "__CLASS__": "Adzuna::API::Response::Location"
+      },
+      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJzIjoiWG9hRUw1ZjE4Ukd4Y0xTTEM1bkFEZyIsImkiOiI1OTk5ODkxMTkxIn0.VSXDf5Py6z_6wPFn5fp7atow-kDQ8EmXzhdR9u86f4o",
+      "contract_time": "full_time",
+      "salary_is_predicted": "0",
+      "company": {
+        "display_name": "Profectus Recruitment",
+        "__CLASS__": "Adzuna::API::Response::Company"
+      },
+      "id": "5999891191",
+      "salary_max": 45000
+    },
+    {
+      "created": "2026-11-30T10:43:06Z",
+      "longitude": -0.139134,
+      "salary_min": 38514.87,
+      "category": {
+        "tag": "it-jobs",
+        "__CLASS__": "Adzuna::API::Response::Category",
+        "label": "IT Jobs"
+      },
+      "redirect_url": "https://www.adzuna.co.uk/jobs/land/ad/5983278437?se=XoaEL5f18RGxcLSLC5nADg&utm_medium=api&utm_source=7debe44e&v=F2B7759409E41F3B34D2A7504DA50D459ADCA843",
+      "location": {
+        "__CLASS__": "Adzuna::API::Response::Location",
+        "area": [
+          "UK",
+          "London"
+        ],
+        "display_name": "London, UK"
+      },
+      "contract_type": "permanent",
+      "id": "5983278437",
+      "salary_max": 38514.87,
+      "salary_is_predicted": "1",
+      "title": "Data Analyst",
+      "description": "Data Analyst Contract: Financial Services Location: London , E14 9SH Hours of work: 40 Contract Type: Permanent We are seeking a Data Analyst to lead all analytical data, dashboard design and reporting activities across the contract and its service streams. The successful candidate will act as the contract expert on company systems, maintaining data integrity and reporting structures to ensure the highest standards of quality and accuracy. Job Description We are looking for a proactive and anal\u2026",
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "latitude": 51.503378,
+      "company": {
+        "__CLASS__": "Adzuna::API::Response::Company",
+        "display_name": "ISS UK"
+      },
+      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTk4MzI3ODQzNyIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.1t0ebz2yWjwelL0X6NCC-qs0yPHJ1cAdLQHC8qLGkFA"
+    },
+    {
+      "category": {
+        "label": "PR, Advertising & Marketing Jobs",
+        "__CLASS__": "Adzuna::API::Response::Category",
+        "tag": "pr-advertising-marketing-jobs"
+      },
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "redirect_url": "https://www.adzuna.co.uk/jobs/land/ad/5969430435?se=XoaEL5f18RGxcLSLC5nADg&utm_medium=api&utm_source=7debe44e&v=2E2CE1820E997F4EED189F335674F42D2FE63AE4",
+      "salary_min": 40000,
+      "description": "Data Analyst \u00a340,000 - \u00a360,000 London (3 days a week) This is an excellent opportunity to join a leading customer experience and marketing analytics consultancy where data is at the heart of decision-making. You'll work closely with a major consumer brand, helping shape marketing strategy through experimentation, customer analytics, and actionable insights that drive measurable business outcomes. THE COMPANY They are an established analytics and customer experience consultancy that partners wit\u2026",
+      "title": "Data Analyst",
+      "created": "2026-11-17T22:26:51Z",
+      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJzIjoiWG9hRUw1ZjE4Ukd4Y0xTTEM1bkFEZyIsImkiOiI1OTY5NDMwNDM1In0.PNxSn69Sm3MhPWLgtE5CjtrDQC3H7CDQ_lpctCY56bA",
+      "contract_time": "full_time",
+      "salary_is_predicted": "0",
+      "company": {
+        "__CLASS__": "Adzuna::API::Response::Company",
+        "display_name": "Harnham - Data & Analytics Recruitment"
+      },
+      "id": "5969430435",
+      "salary_max": 60000,
+      "location": {
+        "display_name": "London, UK",
+        "area": [
+          "UK",
+          "London"
+        ],
+        "__CLASS__": "Adzuna::API::Response::Location"
+      }
+    }
+  ],
+  "__CLASS__": "Adzuna::API::Response::JobSearchResults",
+  "mean": 88328.67
+}
