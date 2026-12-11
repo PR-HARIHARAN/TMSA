@@ -1,0 +1,7 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local planning doc (excluded from public repo per user instruction)
+masterplan.md
