@@ -168,6 +168,14 @@ def make_write_brief_node(
         if draft is None:
             draft = _deterministic_draft(state, stats, outlook_res.default_reason)
 
+        recommendations = draft.recommendations or [
+            Recommendation(
+                target_title=state["request"].role,
+                salary_band=_format_salary_band(stats),
+                top_skills=[s for s, _ in stats.top_skills[:5]],
+            )
+        ]
+
         demand_ev = stats.relevant_ids[:20]
         comp_ev = stats.salary_evidence_ids[:20]
         insights: list[Insight] = [
@@ -209,7 +217,7 @@ def make_write_brief_node(
         brief = MarketBrief(
             summary=draft.summary,
             insights=insights,
-            recommendations=draft.recommendations,
+            recommendations=recommendations,
             outlook=outlook_res.outlook,
             outlook_reason=draft.outlook_reason.replace("\n", " ").strip(),
             run_notes=run_notes,

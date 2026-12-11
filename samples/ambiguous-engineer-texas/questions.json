@@ -1,0 +1,10 @@
+{
+  "questions": [
+    "What specific Engineer specialization or domain (e.g., Backend Software Engineer, Data Engineer, DevOps Engineer) are you hiring for?",
+    "Which city in Texas should we focus on, or should we search statewide/remote?"
+  ],
+  "answers": [
+    "Backend Software Engineer",
+    "Austin, Texas"
+  ]
+}
