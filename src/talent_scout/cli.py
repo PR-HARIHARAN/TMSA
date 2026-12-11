@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import time
 import uuid
 from collections.abc import Callable
 from typing import Any
 
+import structlog
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
@@ -15,7 +17,7 @@ from talent_scout.config import load_settings
 from talent_scout.graph import build_graph
 from talent_scout.graph.nodes.approve import PlanApprovalResponse
 from talent_scout.llm.factory import build_chat_model
-from talent_scout.logging import configure_logging
+from talent_scout.logging import configure_logging, get_logger
 from talent_scout.models.request import ClarificationResponse, HiringRequest
 from talent_scout.persistence import build_checkpointer
 from talent_scout.state import AgentInput
@@ -30,20 +32,36 @@ def run_interactive(
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
     checkpointer_backend: str = "memory",
+    sqlite_path: str = "talent_scout.sqlite",
+    supabase_url: str = "",
+    supabase_key: str = "",
     adzuna_client: AdzunaClient | None = None,
     fetch_model: BaseChatModel | None = None,
     extraction_model: BaseChatModel | None = None,
+    brief_model: BaseChatModel | None = None,
     fallback_model: BaseChatModel | None = None,
     approve_plan_enabled: bool = False,
+    run_timeout_seconds: float = 120.0,
 ) -> dict[str, Any]:
     """Run the graph on a single thread_id, streaming node progress and prompting on interrupts."""
     active_thread = thread_id or str(uuid.uuid4())
-    checkpointer = build_checkpointer(checkpointer_backend)
+    run_id = str(uuid.uuid4())
+    structlog.contextvars.clear_contextvars()
+    structlog.contextvars.bind_contextvars(run_id=run_id, thread_id=active_thread)
+    logger = get_logger("talent_scout.cli")
+
+    checkpointer = build_checkpointer(
+        checkpointer_backend,
+        sqlite_path=sqlite_path,
+        supabase_url=supabase_url,
+        supabase_key=supabase_key,
+    )
     graph = build_graph(
         checkpointer=checkpointer,
         adzuna_client=adzuna_client,
         fetch_model=fetch_model,
         extraction_model=extraction_model,
+        brief_model=brief_model,
         fallback_model=fallback_model,
         approve_plan_enabled=approve_plan_enabled,
     )
@@ -54,15 +72,26 @@ def run_interactive(
     )
     initial_input: AgentInput = {"request": request}
     pending_input: AgentInput | Command[Any] = initial_input
+    started = time.monotonic()
 
     while True:
         interrupted_payload: dict[str, Any] | None = None
+        step_start = time.monotonic()
         for update in graph.stream(pending_input, config=config, stream_mode="updates"):
+            node_ms = round((time.monotonic() - step_start) * 1000, 1)
+            step_start = time.monotonic()
+
+            if time.monotonic() - started > run_timeout_seconds:
+                logger.warning("run_timeout_exceeded", elapsed_s=time.monotonic() - started)
+                output_fn(f"\n[Warning] Run wall-clock budget ({run_timeout_seconds}s) exceeded.")
+                break
+
             if "__interrupt__" in update:
                 interrupts = update["__interrupt__"]
                 interrupted_payload = interrupts[0].value if interrupts else {}
                 continue
             for node_name, node_data in update.items():
+                logger.info("node_completed", node=node_name, duration_ms=node_ms)
                 if not isinstance(node_data, dict):
                     output_fn(f"  -> [{node_name}]")
                     continue
@@ -171,11 +200,16 @@ def main(argv: list[str] | None = None) -> None:
         run_interactive(
             req,
             checkpointer_backend=settings.checkpointer_backend,
+            sqlite_path=settings.sqlite_path,
+            supabase_url=settings.supabase_url,
+            supabase_key=settings.supabase_key.get_secret_value(),
             adzuna_client=client,
             fetch_model=fetch_model,
             extraction_model=extraction_model,
+            brief_model=fetch_model,
             fallback_model=fallback_model,
             approve_plan_enabled=settings.approve_plan,
+            run_timeout_seconds=float(settings.run_timeout_seconds),
         )
     finally:
         client.close()

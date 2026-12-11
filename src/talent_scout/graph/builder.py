@@ -22,10 +22,10 @@ from talent_scout.graph.nodes import (
     make_dispatch_batches_node,
     make_fetch_postings_node,
     make_route_to_batches,
+    make_write_brief_node,
     merge_analysis,
     plan_search,
     validate_brief,
-    write_brief,
 )
 from talent_scout.graph.routing import (
     route_after_assess,
@@ -43,6 +43,7 @@ def build_graph(
     adzuna_client: AdzunaClient | None = None,
     fetch_model: BaseChatModel | None = None,
     extraction_model: BaseChatModel | None = None,
+    brief_model: BaseChatModel | None = None,
     fallback_model: BaseChatModel | None = None,
     approve_plan_enabled: bool = False,
     min_relevant: int = 15,
@@ -68,6 +69,10 @@ def build_graph(
         extraction_model=extraction_model,
         fallback_model=fallback_model,
     )
+    write_brief_node = make_write_brief_node(
+        primary_model=brief_model,
+        fallback_model=fallback_model,
+    )
 
     def _approve_plan(state: AgentState) -> dict[str, Any]:
         return approve_node(state)
@@ -81,6 +86,9 @@ def build_graph(
     def _analyse_batch(state: BatchTaskInput) -> dict[str, Any]:
         return analyse_node(state)
 
+    def _write_brief(state: AgentState) -> dict[str, Any]:
+        return write_brief_node(state)
+
     builder.add_node("intake_request", intake_request)
     builder.add_node("assess_request", assess_request)
     builder.add_node("ask_user", ask_user)
@@ -92,7 +100,7 @@ def build_graph(
     builder.add_node("analyse_batch", _analyse_batch)
     builder.add_node("merge_analysis", merge_analysis)
     builder.add_node("compute_stats", compute_stats)
-    builder.add_node("write_brief", write_brief)
+    builder.add_node("write_brief", _write_brief)
     builder.add_node("validate_brief", validate_brief)
     builder.add_node("finalize", finalize)
 

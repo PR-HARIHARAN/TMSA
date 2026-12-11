@@ -48,7 +48,8 @@ class Settings(BaseSettings):
     run_timeout_seconds: int = Field(default=120, ge=10, le=600)
 
     # Persistence
-    checkpointer_backend: Literal["memory", "supabase"] = "memory"
+    checkpointer_backend: Literal["memory", "sqlite", "supabase"] = "supabase"
+    sqlite_path: str = "talent_scout.sqlite"
     supabase_url: str = ""
     supabase_key: SecretStr = SecretStr("")
 

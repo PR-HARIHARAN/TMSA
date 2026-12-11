@@ -10,16 +10,12 @@ from talent_scout.graph.nodes.analyse import (
 )
 from talent_scout.graph.nodes.approve import PlanApprovalResponse, make_approve_plan_node
 from talent_scout.graph.nodes.assess import assess_request
+from talent_scout.graph.nodes.brief import finalize, make_write_brief_node, validate_brief
 from talent_scout.graph.nodes.broaden import broaden_search
 from talent_scout.graph.nodes.clarify import ask_user
 from talent_scout.graph.nodes.fetch import make_fetch_postings_node
 from talent_scout.graph.nodes.intake import intake_request
 from talent_scout.graph.nodes.plan import plan_search
-from talent_scout.graph.nodes.stubs import (
-    finalize,
-    validate_brief,
-    write_brief,
-)
 
 __all__ = [
     "BatchTaskInput",
@@ -35,8 +31,8 @@ __all__ = [
     "make_dispatch_batches_node",
     "make_fetch_postings_node",
     "make_route_to_batches",
+    "make_write_brief_node",
     "merge_analysis",
     "plan_search",
     "validate_brief",
-    "write_brief",
 ]

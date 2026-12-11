@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class HiringRequest(BaseModel):
@@ -16,6 +19,16 @@ class HiringRequest(BaseModel):
     remote: Literal["remote", "hybrid", "onsite", "any"] = "any"
     currency: str | None = Field(default=None, max_length=8)
     notes: str | None = Field(default=None, max_length=500)
+
+    @field_validator("role", "location")
+    @classmethod
+    def _reject_blank_or_control(cls, value: str) -> str:
+        cleaned = _CONTROL_CHAR_RE.sub("", value).strip()
+        if not cleaned or not any(ch.isalnum() for ch in cleaned):
+            raise ValueError(
+                "Field must contain alphanumeric text and not be blank or symbols-only"
+            )
+        return cleaned
 
 
 class RequestAssessment(BaseModel):
