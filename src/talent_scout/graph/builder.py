@@ -1,0 +1,90 @@
+"""LangGraph StateGraph construction and compilation."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+
+from talent_scout.graph.nodes import (
+    analyse_batch,
+    approve_plan,
+    ask_user,
+    assess_request,
+    broaden_search,
+    compute_stats,
+    dispatch_batches,
+    fetch_postings,
+    finalize,
+    intake_request,
+    merge_analysis,
+    plan_search,
+    validate_brief,
+    write_brief,
+)
+from talent_scout.graph.routing import (
+    route_after_assess,
+    route_after_sufficiency,
+    route_after_validate,
+)
+from talent_scout.persistence import build_checkpointer
+from talent_scout.state import AgentInput, AgentOutput, AgentState
+
+
+def build_graph(
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
+) -> CompiledStateGraph[AgentState, None, AgentInput, AgentOutput]:
+    """Build and compile the Talent Market Scout StateGraph."""
+    builder: StateGraph[AgentState, None, AgentInput, AgentOutput] = StateGraph(
+        AgentState,
+        input_schema=AgentInput,
+        output_schema=AgentOutput,
+    )
+
+    builder.add_node("intake_request", intake_request)
+    builder.add_node("assess_request", assess_request)
+    builder.add_node("ask_user", ask_user)
+    builder.add_node("plan_search", plan_search)
+    builder.add_node("approve_plan", approve_plan)
+    builder.add_node("fetch_postings", fetch_postings)
+    builder.add_node("broaden_search", broaden_search)
+    builder.add_node("dispatch_batches", dispatch_batches)
+    builder.add_node("analyse_batch", analyse_batch)
+    builder.add_node("merge_analysis", merge_analysis)
+    builder.add_node("compute_stats", compute_stats)
+    builder.add_node("write_brief", write_brief)
+    builder.add_node("validate_brief", validate_brief)
+    builder.add_node("finalize", finalize)
+
+    builder.add_edge(START, "intake_request")
+    builder.add_edge("intake_request", "assess_request")
+    builder.add_conditional_edges(
+        "assess_request",
+        route_after_assess,
+        {"plan_search": "plan_search", "ask_user": "ask_user"},
+    )
+    builder.add_edge("ask_user", "assess_request")
+    builder.add_edge("plan_search", "approve_plan")
+    builder.add_edge("approve_plan", "fetch_postings")
+    builder.add_conditional_edges(
+        "fetch_postings",
+        route_after_sufficiency,
+        {"dispatch_batches": "dispatch_batches", "broaden_search": "broaden_search"},
+    )
+    builder.add_edge("broaden_search", "fetch_postings")
+    builder.add_edge("dispatch_batches", "analyse_batch")
+    builder.add_edge("analyse_batch", "merge_analysis")
+    builder.add_edge("merge_analysis", "compute_stats")
+    builder.add_edge("compute_stats", "write_brief")
+    builder.add_edge("write_brief", "validate_brief")
+    builder.add_conditional_edges(
+        "validate_brief",
+        route_after_validate,
+        {"finalize": "finalize", "write_brief": "write_brief"},
+    )
+    builder.add_edge("finalize", END)
+
+    active_checkpointer = checkpointer if checkpointer is not None else build_checkpointer("memory")
+    return builder.compile(checkpointer=active_checkpointer)

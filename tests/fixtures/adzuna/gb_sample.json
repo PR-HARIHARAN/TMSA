@@ -33,7 +33,7 @@
         "display_name": "SR2 REC LTD"
       },
       "latitude": 51.514616,
-      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTk2OTM0MTc5OCIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.RS72fnCyqWqr9POd6m1HnNKWgXe9JnBAYU0YNw5YB1Q"
+      "adref": "fixture-adref-1"
     },
     {
       "longitude": -0.139134,
@@ -61,7 +61,7 @@
       "title": "Data Analyst",
       "__CLASS__": "Adzuna::API::Response::Job",
       "description": "Senior Markets Data Analysts | Front Office London Initial 9 months - Inside IR35 Target start: Early December 2026 When a trading desk challenges a number, can you trace it back through the data, work out what the model was meant to do and explain where it went wrong? SR2 Consulting is looking for two senior analysts to support a data remediation programme at a global investment bank. You'll work directly with Front Office stakeholders to investigate quality issues in existing Markets datasets\u2026",
-      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJzIjoiWG9hRUw1ZjE4Ukd4Y0xTTEM1bkFEZyIsImkiOiI1OTY4NzY4MzU4In0.Mn3hJQoVgDAGtcz9zrZohtXTcZRcJa9OgZw-1BLVVfQ",
+      "adref": "fixture-adref-2",
       "company": {
         "__CLASS__": "Adzuna::API::Response::Company",
         "display_name": "SR2 REC LTD"
@@ -72,7 +72,7 @@
       "title": "Data Analyst",
       "__CLASS__": "Adzuna::API::Response::Job",
       "description": "About Us: Solirius Reply , part of the Reply Group , is a technology consultancy and digital transformation partner that helps organisations solve complex challenges through strategy, design, engineering, and delivery. We work closely with our clients to deliver secure, accessible, user-focused services that evolve with their needs. By combining deep technical expertise with people-centred design, we create solutions that deliver meaningful, lasting impact. Our consultants partner directly with\u2026",
-      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTk2MTY4Njc3MCIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.kcolAI2KzhCgYfSnsl-JnacwsxbRy_JWkml-RdXQLtw",
+      "adref": "fixture-adref-3",
       "company": {
         "display_name": "Solirius Reply",
         "__CLASS__": "Adzuna::API::Response::Company"
@@ -130,10 +130,10 @@
         "display_name": "Hulcan",
         "__CLASS__": "Adzuna::API::Response::Company"
       },
-      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTg0NTMxNjc3MyIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.wYtxYeEHIUrtXhMQYzacPNBwL2mmKKdt48diunK38Fc"
+      "adref": "fixture-adref-4"
     },
     {
-      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJzIjoiWG9hRUw1ZjE4Ukd4Y0xTTEM1bkFEZyIsImkiOiI1OTk0NDA4NDAzIn0.nJ-BuRkUwRu3mw18SBX30-NTdgiS-ocmcXv1QylVBgQ",
+      "adref": "fixture-adref-5",
       "latitude": 51.53093,
       "company": {
         "display_name": "Universal Music",
@@ -200,7 +200,7 @@
         "display_name": "Universal Music"
       },
       "latitude": 51.53093,
-      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTk5NDQxMjY3NSIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.YcugilSQ7tPQ16LUDYrfYudGy7VQtnOyjv46MqFwlNE"
+      "adref": "fixture-adref-6"
     },
     {
       "latitude": 51.523772,
@@ -208,7 +208,7 @@
         "__CLASS__": "Adzuna::API::Response::Company",
         "display_name": "Technify Talent Limited"
       },
-      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTk5MzcxNzM3MCIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.YDrWuBFUdIDn-Px3UmlUwaSt0RU5E0WbabMiw9ZNj0I",
+      "adref": "fixture-adref-7",
       "description": "Data Analyst \u2013 Sports Media & Advertising We are hands-on Data Analyst to build dashboards and reports across two areas: ad impressions and audience analytics. You\u2019ll bring together data from multiple sources to help commercial teams understand advertising performance, audience behaviour and brand metrics. Our client has historically used custom-built reporting tools. Experience with Power BI, Tableau or a similar BI tool is welcome. What you\u2019ll do * Assemble, clean and validate data from multi\u2026",
       "__CLASS__": "Adzuna::API::Response::Job",
       "title": "Data Analyst",
@@ -257,7 +257,7 @@
         "display_name": "London, UK",
         "__CLASS__": "Adzuna::API::Response::Location"
       },
-      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJzIjoiWG9hRUw1ZjE4Ukd4Y0xTTEM1bkFEZyIsImkiOiI1OTk5ODkxMTkxIn0.VSXDf5Py6z_6wPFn5fp7atow-kDQ8EmXzhdR9u86f4o",
+      "adref": "fixture-adref-8",
       "contract_time": "full_time",
       "salary_is_predicted": "0",
       "company": {
@@ -297,7 +297,7 @@
         "__CLASS__": "Adzuna::API::Response::Company",
         "display_name": "ISS UK"
       },
-      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJpIjoiNTk4MzI3ODQzNyIsInMiOiJYb2FFTDVmMThSR3hjTFNMQzVuQURnIn0.1t0ebz2yWjwelL0X6NCC-qs0yPHJ1cAdLQHC8qLGkFA"
+      "adref": "fixture-adref-9"
     },
     {
       "category": {
@@ -311,7 +311,7 @@
       "description": "Data Analyst \u00a340,000 - \u00a360,000 London (3 days a week) This is an excellent opportunity to join a leading customer experience and marketing analytics consultancy where data is at the heart of decision-making. You'll work closely with a major consumer brand, helping shape marketing strategy through experimentation, customer analytics, and actionable insights that drive measurable business outcomes. THE COMPANY They are an established analytics and customer experience consultancy that partners wit\u2026",
       "title": "Data Analyst",
       "created": "2026-11-17T22:26:51Z",
-      "adref": "eyJhbGciOiJIUzI1NiJ9.eyJzIjoiWG9hRUw1ZjE4Ukd4Y0xTTEM1bkFEZyIsImkiOiI1OTY5NDMwNDM1In0.PNxSn69Sm3MhPWLgtE5CjtrDQC3H7CDQ_lpctCY56bA",
+      "adref": "fixture-adref-10",
       "contract_time": "full_time",
       "salary_is_predicted": "0",
       "company": {

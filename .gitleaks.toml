@@ -1,0 +1,7 @@
+title = "TMSA gitleaks configuration"
+
+[allowlist]
+description = "Adzuna API fixtures contain public JWT-shaped adref tracking strings"
+paths = [
+  '''tests/fixtures/adzuna/.*\.json$''',
+]
