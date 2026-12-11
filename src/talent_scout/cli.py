@@ -7,15 +7,20 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 
 from talent_scout.config import load_settings
 from talent_scout.graph import build_graph
+from talent_scout.graph.nodes.approve import PlanApprovalResponse
+from talent_scout.llm.factory import build_chat_model
 from talent_scout.logging import configure_logging
 from talent_scout.models.request import ClarificationResponse, HiringRequest
 from talent_scout.persistence import build_checkpointer
 from talent_scout.state import AgentInput
+from talent_scout.tools.adzuna import AdzunaClient
+from talent_scout.tools.limiter import CallBudget
 
 
 def run_interactive(
@@ -25,25 +30,82 @@ def run_interactive(
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
     checkpointer_backend: str = "memory",
+    adzuna_client: AdzunaClient | None = None,
+    fetch_model: BaseChatModel | None = None,
+    approve_plan_enabled: bool = False,
 ) -> dict[str, Any]:
-    """Run the graph on a single thread_id, prompting on interrupts."""
+    """Run the graph on a single thread_id, streaming node progress and prompting on interrupts."""
     active_thread = thread_id or str(uuid.uuid4())
     checkpointer = build_checkpointer(checkpointer_backend)
-    graph = build_graph(checkpointer=checkpointer)
+    graph = build_graph(
+        checkpointer=checkpointer,
+        adzuna_client=adzuna_client,
+        fetch_model=fetch_model,
+        approve_plan_enabled=approve_plan_enabled,
+    )
     config: RunnableConfig = {"configurable": {"thread_id": active_thread}}
 
     output_fn(
         f"[thread_id={active_thread}] Starting scout for {request.role!r} in {request.location!r}"
     )
     initial_input: AgentInput = {"request": request}
-    result: dict[str, Any] = graph.invoke(initial_input, config=config)
+    pending_input: AgentInput | Command[Any] = initial_input
 
-    while "__interrupt__" in result:
-        interrupts = result["__interrupt__"]
-        payload = interrupts[0].value if interrupts else {}
-        questions: list[str] = payload.get("questions", [])
-        reason: str = payload.get("reason", "")
-        round_num: int = payload.get("round", 1)
+    while True:
+        interrupted_payload: dict[str, Any] | None = None
+        for update in graph.stream(pending_input, config=config, stream_mode="updates"):
+            if "__interrupt__" in update:
+                interrupts = update["__interrupt__"]
+                interrupted_payload = interrupts[0].value if interrupts else {}
+                continue
+            for node_name, node_data in update.items():
+                if not isinstance(node_data, dict):
+                    output_fn(f"  -> [{node_name}]")
+                    continue
+                if node_name == "assess_request" and node_data.get("assessment"):
+                    assess = node_data["assessment"]
+                    output_fn(f"  -> [assess_request] is_clear={assess.is_clear}")
+                elif node_name == "plan_search" and node_data.get("plan"):
+                    plan = node_data["plan"]
+                    output_fn(
+                        f"  -> [plan_search] country={plan.country}, "
+                        f"location={plan.location!r}, variants={plan.title_variants}"
+                    )
+                elif node_name == "fetch_postings":
+                    events = node_data.get("fetch_log", [])
+                    postings = node_data.get("postings", [])
+                    output_fn(
+                        f"  -> [fetch_postings] calls={len(events)}, "
+                        f"fetched={len(postings)}, insufficient={node_data.get('insufficient')}"
+                    )
+                    for ev in events:
+                        output_fn(
+                            f"     * search_jobs(what={ev.query!r}, country={ev.country}, "
+                            f"page={ev.page}) -> returned={ev.returned_count}, "
+                            f"cache_hit={ev.cache_hit}, error={ev.error}"
+                        )
+                elif node_name == "broaden_search":
+                    output_fn(
+                        f"  -> [broaden_search] retry={node_data.get('retries_used')} "
+                        f"assumptions={node_data.get('assumptions')}"
+                    )
+                else:
+                    output_fn(f"  -> [{node_name}]")
+
+        if interrupted_payload is None:
+            break
+
+        if "plan" in interrupted_payload and "questions" not in interrupted_payload:
+            output_fn(f"\n[Plan Approval] {interrupted_payload.get('message', '')}")
+            output_fn(f"  Plan: {interrupted_payload['plan']}")
+            choice = input_fn("  Approve plan? [Y/n]: ").strip().lower()
+            approval = PlanApprovalResponse(approved=choice not in {"n", "no"})
+            pending_input = Command(resume=approval.model_dump())
+            continue
+
+        questions: list[str] = interrupted_payload.get("questions", [])
+        reason: str = interrupted_payload.get("reason", "")
+        round_num: int = interrupted_payload.get("round", 1)
 
         output_fn(f"\n[Pause round {round_num}] {reason}")
         answers: list[str] = []
@@ -65,9 +127,10 @@ def run_interactive(
             role=updated_role,
             location=updated_location,
         )
-        result = graph.invoke(Command(resume=resume_payload.model_dump()), config=config)
+        pending_input = Command(resume=resume_payload.model_dump())
 
-    brief = result.get("brief")
+    final_state = dict(graph.get_state(config).values)
+    brief = final_state.get("brief")
     if brief is not None:
         output_fn(f"\n[Done] Outlook: {brief.outlook}")
         output_fn(f"Summary: {brief.summary}")
@@ -76,7 +139,7 @@ def run_interactive(
             for note in brief.run_notes:
                 output_fn(f"  - {note}")
 
-    return result
+    return final_state
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -90,5 +153,21 @@ def main(argv: list[str] | None = None) -> None:
     settings = load_settings()
     configure_logging(settings.log_level)
 
-    req = HiringRequest(role=args.role, location=args.location, seniority=args.seniority)
-    run_interactive(req, checkpointer_backend=settings.checkpointer_backend)
+    client = AdzunaClient(
+        app_id=settings.adzuna_app_id.get_secret_value(),
+        app_key=settings.adzuna_app_key.get_secret_value(),
+        mode=settings.jobs_api_mode,
+        budget=CallBudget(max_calls=settings.max_api_calls_per_run),
+    )
+    fetch_model = build_chat_model("primary", settings=settings)
+    try:
+        req = HiringRequest(role=args.role, location=args.location, seniority=args.seniority)
+        run_interactive(
+            req,
+            checkpointer_backend=settings.checkpointer_backend,
+            adzuna_client=client,
+            fetch_model=fetch_model,
+            approve_plan_enabled=settings.approve_plan,
+        )
+    finally:
+        client.close()

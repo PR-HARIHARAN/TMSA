@@ -19,6 +19,9 @@ def configure_logging(level: str = "INFO") -> None:
         level=numeric_level,
         force=True,
     )
+    # Prevent httpx from logging full request URLs containing API key query params.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     structlog.configure(
         processors=[

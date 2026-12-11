@@ -4,21 +4,22 @@ from __future__ import annotations
 
 from typing import Any
 
+from langchain_core.language_models.chat_models import BaseChatModel
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from talent_scout.graph.nodes import (
     analyse_batch,
-    approve_plan,
     ask_user,
     assess_request,
     broaden_search,
     compute_stats,
     dispatch_batches,
-    fetch_postings,
     finalize,
     intake_request,
+    make_approve_plan_node,
+    make_fetch_postings_node,
     merge_analysis,
     plan_search,
     validate_brief,
@@ -31,10 +32,16 @@ from talent_scout.graph.routing import (
 )
 from talent_scout.persistence import build_checkpointer
 from talent_scout.state import AgentInput, AgentOutput, AgentState
+from talent_scout.tools.adzuna import AdzunaClient
 
 
 def build_graph(
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    *,
+    adzuna_client: AdzunaClient | None = None,
+    fetch_model: BaseChatModel | None = None,
+    approve_plan_enabled: bool = False,
+    min_relevant: int = 15,
 ) -> CompiledStateGraph[AgentState, None, AgentInput, AgentOutput]:
     """Build and compile the Talent Market Scout StateGraph."""
     builder: StateGraph[AgentState, None, AgentInput, AgentOutput] = StateGraph(
@@ -43,12 +50,26 @@ def build_graph(
         output_schema=AgentOutput,
     )
 
+    client = adzuna_client if adzuna_client is not None else AdzunaClient(mode="replay")
+    approve_node = make_approve_plan_node(enabled=approve_plan_enabled)
+    fetch_node = make_fetch_postings_node(
+        client,
+        chat_model=fetch_model,
+        min_relevant=min_relevant,
+    )
+
+    def _approve_plan(state: AgentState) -> dict[str, Any]:
+        return approve_node(state)
+
+    def _fetch_postings(state: AgentState) -> dict[str, Any]:
+        return fetch_node(state)
+
     builder.add_node("intake_request", intake_request)
     builder.add_node("assess_request", assess_request)
     builder.add_node("ask_user", ask_user)
     builder.add_node("plan_search", plan_search)
-    builder.add_node("approve_plan", approve_plan)
-    builder.add_node("fetch_postings", fetch_postings)
+    builder.add_node("approve_plan", _approve_plan)
+    builder.add_node("fetch_postings", _fetch_postings)
     builder.add_node("broaden_search", broaden_search)
     builder.add_node("dispatch_batches", dispatch_batches)
     builder.add_node("analyse_batch", analyse_batch)
