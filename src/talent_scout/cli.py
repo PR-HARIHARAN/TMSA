@@ -32,6 +32,8 @@ def run_interactive(
     checkpointer_backend: str = "memory",
     adzuna_client: AdzunaClient | None = None,
     fetch_model: BaseChatModel | None = None,
+    extraction_model: BaseChatModel | None = None,
+    fallback_model: BaseChatModel | None = None,
     approve_plan_enabled: bool = False,
 ) -> dict[str, Any]:
     """Run the graph on a single thread_id, streaming node progress and prompting on interrupts."""
@@ -41,6 +43,8 @@ def run_interactive(
         checkpointer=checkpointer,
         adzuna_client=adzuna_client,
         fetch_model=fetch_model,
+        extraction_model=extraction_model,
+        fallback_model=fallback_model,
         approve_plan_enabled=approve_plan_enabled,
     )
     config: RunnableConfig = {"configurable": {"thread_id": active_thread}}
@@ -160,6 +164,8 @@ def main(argv: list[str] | None = None) -> None:
         budget=CallBudget(max_calls=settings.max_api_calls_per_run),
     )
     fetch_model = build_chat_model("primary", settings=settings)
+    extraction_model = build_chat_model("fast", settings=settings)
+    fallback_model = build_chat_model("fallback", settings=settings)
     try:
         req = HiringRequest(role=args.role, location=args.location, seniority=args.seniority)
         run_interactive(
@@ -167,6 +173,8 @@ def main(argv: list[str] | None = None) -> None:
             checkpointer_backend=settings.checkpointer_backend,
             adzuna_client=client,
             fetch_model=fetch_model,
+            extraction_model=extraction_model,
+            fallback_model=fallback_model,
             approve_plan_enabled=settings.approve_plan,
         )
     finally:

@@ -15,6 +15,12 @@ class PostingExtraction(BaseModel):
     irrelevance_reason: str | None = None
 
 
+class BatchExtractionResult(BaseModel):
+    """Structured output wrapper returned by the batch extraction LLM."""
+
+    extractions: list[PostingExtraction] = Field(default_factory=list)
+
+
 class BatchAnalysis(BaseModel):
     """Result of analysing one batch of postings."""
 
@@ -38,3 +44,12 @@ class MarketStats(BaseModel):
     top_skills: list[tuple[str, int]] = Field(default_factory=list)
     top_employers: list[tuple[str, int]] = Field(default_factory=list)
     median_age_days: float | None = None
+    batches_total: int = 0
+    batches_succeeded: int = 0
+    batches_failed: int = 0
+    outliers_trimmed: int = 0
+    salary_converted_share: float = 0.0
+    salary_assumptions: list[str] = Field(default_factory=list)
+    relevant_ids: list[str] = Field(default_factory=list)
+    salary_evidence_ids: list[str] = Field(default_factory=list)
+    skill_evidence_ids: dict[str, list[str]] = Field(default_factory=dict)

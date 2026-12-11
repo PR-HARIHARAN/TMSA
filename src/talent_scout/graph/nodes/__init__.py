@@ -1,5 +1,13 @@
 """Graph node implementations."""
 
+from talent_scout.graph.nodes.analyse import (
+    BatchTaskInput,
+    compute_stats,
+    make_analyse_batch_node,
+    make_dispatch_batches_node,
+    make_route_to_batches,
+    merge_analysis,
+)
 from talent_scout.graph.nodes.approve import PlanApprovalResponse, make_approve_plan_node
 from talent_scout.graph.nodes.assess import assess_request
 from talent_scout.graph.nodes.broaden import broaden_search
@@ -8,29 +16,25 @@ from talent_scout.graph.nodes.fetch import make_fetch_postings_node
 from talent_scout.graph.nodes.intake import intake_request
 from talent_scout.graph.nodes.plan import plan_search
 from talent_scout.graph.nodes.stubs import (
-    analyse_batch,
-    approve_plan,
-    compute_stats,
-    dispatch_batches,
     finalize,
-    merge_analysis,
     validate_brief,
     write_brief,
 )
 
 __all__ = [
+    "BatchTaskInput",
     "PlanApprovalResponse",
-    "analyse_batch",
-    "approve_plan",
     "ask_user",
     "assess_request",
     "broaden_search",
     "compute_stats",
-    "dispatch_batches",
     "finalize",
     "intake_request",
+    "make_analyse_batch_node",
     "make_approve_plan_node",
+    "make_dispatch_batches_node",
     "make_fetch_postings_node",
+    "make_route_to_batches",
     "merge_analysis",
     "plan_search",
     "validate_brief",
