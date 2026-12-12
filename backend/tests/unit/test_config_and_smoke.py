@@ -64,3 +64,21 @@ def test_structured_logging_emits_valid_json(capsys: pytest.CaptureFixture[str])
     assert payload["run_id"] == "run-123"
     assert payload["level"] == "info"
     assert "timestamp" in payload
+
+
+def test_cors_allow_origins_accepts_plain_url_csv_json_and_blank(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for raw, expected in [
+        ("https://tmsa.vercel.app/", ["https://tmsa.vercel.app"]),
+        (
+            "https://a.vercel.app, http://localhost:5173",
+            ["https://a.vercel.app", "http://localhost:5173"],
+        ),
+        ('["https://b.vercel.app"]', ["https://b.vercel.app"]),
+        ("", ["http://localhost:5173", "http://127.0.0.1:5173"]),
+    ]:
+        monkeypatch.setenv("ALLOW_CLIENT_KEYS", "true")
+        monkeypatch.setenv("CORS_ALLOW_ORIGINS", raw)
+        cfg = Settings(_env_file=None)  # type: ignore[call-arg]
+        assert cfg.cors_allow_origins == expected

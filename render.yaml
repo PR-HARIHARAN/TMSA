@@ -5,7 +5,7 @@ services:
     plan: free
     rootDir: backend
     buildCommand: pip install uv && uv sync --locked --no-dev --no-editable
-    startCommand: uv run --no-dev uvicorn talent_scout.api.main:create_app --factory --host 0.0.0.0 --port $PORT --timeout-keep-alive 75
+    startCommand: uv run --no-dev --no-sync uvicorn talent_scout.api.main:create_app --factory --host 0.0.0.0 --port $PORT --timeout-keep-alive 75
     healthCheckPath: /healthz
     autoDeploy: true
     envVars:

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import AliasChoices, Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -66,9 +66,31 @@ class Settings(BaseSettings):
     supabase_jwt_mode: Literal["jwks", "hs256"] = "jwks"
     supabase_jwt_secret: SecretStr = SecretStr("")
     supabase_jwt_audience: str = "authenticated"
-    cors_allow_origins: list[str] = Field(
+    cors_allow_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
+
+    @field_validator("cors_allow_origins", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: object) -> list[str]:
+        import json
+
+        default = ["http://localhost:5173", "http://127.0.0.1:5173"]
+        if value is None:
+            return default
+        if isinstance(value, list):
+            return [str(v).strip().rstrip("/") for v in value if str(v).strip()] or default
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return default
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(v).strip().rstrip("/") for v in parsed if str(v).strip()] or default
+            return [part.strip().rstrip("/") for part in raw.split(",") if part.strip()] or default
+        return default
+
     max_request_body_bytes: int = Field(default=65_536, ge=1024, le=1_048_576)
     max_concurrent_runs: int = Field(default=10, ge=1, le=100)
     max_user_concurrent_runs: int = Field(default=2, ge=1, le=20)
