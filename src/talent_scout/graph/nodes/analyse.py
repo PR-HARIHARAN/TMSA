@@ -122,11 +122,46 @@ def _deterministic_extract_batch(
     return extractions
 
 
+_LLM_SUBCHUNK_SIZE = 25
+
+
+def _invoke_chunk(
+    chunk: list[Posting],
+    *,
+    target_role: str,
+    title_variants: list[str],
+    extraction_model: BaseChatModel,
+    fallback_model: BaseChatModel | None,
+) -> list[PostingExtraction]:
+    messages = build_extraction_messages(
+        target_role=target_role,
+        title_variants=title_variants,
+        postings=chunk,
+    )
+    last_error: Exception | None = None
+    for model in (extraction_model, extraction_model, fallback_model):
+        if model is None:
+            continue
+        try:
+            structured = model.with_structured_output(BatchExtractionResult)
+            raw_result = structured.invoke(messages)
+            parsed = (
+                raw_result
+                if isinstance(raw_result, BatchExtractionResult)
+                else BatchExtractionResult.model_validate(raw_result)
+            )
+            return parsed.extractions
+        except Exception as exc:
+            last_error = exc
+    raise RuntimeError(str(last_error) if last_error else "Batch extraction failed")
+
+
 def make_analyse_batch_node(
     *,
     extraction_model: BaseChatModel | None = None,
     fallback_model: BaseChatModel | None = None,
     max_concurrency: int = 4,
+    subchunk_size: int = _LLM_SUBCHUNK_SIZE,
 ) -> Callable[[BatchTaskInput], dict[str, Any]]:
     """Build the parallel analyse_batch worker with bounded concurrency and failure isolation."""
     semaphore = threading.Semaphore(max_concurrency)
@@ -141,43 +176,34 @@ def make_analyse_batch_node(
             extractions = _deterministic_extract_batch(postings, task["title_variants"])
             return {"batch_results": [BatchAnalysis(batch_index=idx, extractions=extractions)]}
 
-        messages = build_extraction_messages(
-            target_role=task["target_role"],
-            title_variants=task["title_variants"],
-            postings=postings,
-        )
-
-        last_error: Exception | None = None
+        all_extractions: list[PostingExtraction] = []
         with semaphore:
-            for model in (extraction_model, extraction_model, fallback_model):
-                if model is None:
-                    continue
-                try:
-                    structured = model.with_structured_output(BatchExtractionResult)
-                    raw_result = structured.invoke(messages)
-                    parsed = (
-                        raw_result
-                        if isinstance(raw_result, BatchExtractionResult)
-                        else BatchExtractionResult.model_validate(raw_result)
+            try:
+                for start in range(0, len(postings), subchunk_size):
+                    chunk = postings[start : start + subchunk_size]
+                    all_extractions.extend(
+                        _invoke_chunk(
+                            chunk,
+                            target_role=task["target_role"],
+                            title_variants=task["title_variants"],
+                            extraction_model=extraction_model,
+                            fallback_model=fallback_model,
+                        )
                     )
-                    return {
-                        "batch_results": [
-                            BatchAnalysis(batch_index=idx, extractions=parsed.extractions)
-                        ]
-                    }
-                except Exception as exc:
-                    last_error = exc
-
-        return {
-            "batch_results": [
-                BatchAnalysis(
-                    batch_index=idx,
-                    extractions=[],
-                    failed=True,
-                    error=str(last_error) if last_error else "Batch extraction failed",
-                )
-            ]
-        }
+                return {
+                    "batch_results": [BatchAnalysis(batch_index=idx, extractions=all_extractions)]
+                }
+            except Exception as exc:
+                return {
+                    "batch_results": [
+                        BatchAnalysis(
+                            batch_index=idx,
+                            extractions=[],
+                            failed=True,
+                            error=str(exc),
+                        )
+                    ]
+                }
 
     return analyse_batch
 

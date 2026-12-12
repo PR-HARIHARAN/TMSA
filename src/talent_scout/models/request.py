@@ -55,6 +55,8 @@ class SearchPlan(BaseModel):
     """Normalized search strategy derived from a clear HiringRequest."""
 
     title_variants: list[str] = Field(default_factory=list)
+    secondary_variants: list[str] = Field(default_factory=list)
+    broad_variants: list[str] = Field(default_factory=list)
     country: str = "gb"
     location: str = ""
     max_days_old: int = 30

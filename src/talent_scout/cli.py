@@ -36,6 +36,8 @@ def run_interactive(
     supabase_url: str = "",
     supabase_key: str = "",
     adzuna_client: AdzunaClient | None = None,
+    assess_model: BaseChatModel | None = None,
+    plan_model: BaseChatModel | None = None,
     fetch_model: BaseChatModel | None = None,
     extraction_model: BaseChatModel | None = None,
     brief_model: BaseChatModel | None = None,
@@ -59,6 +61,8 @@ def run_interactive(
     graph = build_graph(
         checkpointer=checkpointer,
         adzuna_client=adzuna_client,
+        assess_model=assess_model,
+        plan_model=plan_model,
         fetch_model=fetch_model,
         extraction_model=extraction_model,
         brief_model=brief_model,
@@ -192,8 +196,8 @@ def main(argv: list[str] | None = None) -> None:
         mode=settings.jobs_api_mode,
         budget=CallBudget(max_calls=settings.max_api_calls_per_run),
     )
-    fetch_model = build_chat_model("primary", settings=settings)
-    extraction_model = build_chat_model("fast", settings=settings)
+    strong_model = build_chat_model("primary", settings=settings)
+    fast_model = build_chat_model("fast", settings=settings)
     fallback_model = build_chat_model("fallback", settings=settings)
     try:
         req = HiringRequest(role=args.role, location=args.location, seniority=args.seniority)
@@ -204,9 +208,11 @@ def main(argv: list[str] | None = None) -> None:
             supabase_url=settings.supabase_url,
             supabase_key=settings.supabase_key.get_secret_value(),
             adzuna_client=client,
-            fetch_model=fetch_model,
-            extraction_model=extraction_model,
-            brief_model=fetch_model,
+            assess_model=fast_model,
+            plan_model=fast_model,
+            fetch_model=fast_model,
+            extraction_model=fast_model,
+            brief_model=strong_model,
             fallback_model=fallback_model,
             approve_plan_enabled=settings.approve_plan,
             run_timeout_seconds=float(settings.run_timeout_seconds),

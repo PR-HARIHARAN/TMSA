@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from langchain_core.runnables import RunnableConfig
+from typing import Any
+
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import Runnable, RunnableConfig
 from langgraph.types import Command
 
 from talent_scout.cli import run_interactive
 from talent_scout.graph import build_graph
-from talent_scout.models.request import ClarificationResponse, HiringRequest
+from talent_scout.models.request import ClarificationResponse, HiringRequest, RequestAssessment
 from talent_scout.persistence import build_checkpointer
 from talent_scout.state import AgentInput
 
@@ -109,3 +114,95 @@ def test_cli_runner_handles_clear_and_ambiguous_flows() -> None:
     assert ambig_res["brief"] is not None
     assert any("[Pause round 1]" in line for line in ambig_logs)
     assert "Backend Python Engineer" in ambig_res["brief"].summary
+
+
+class _FakeAssessModel(BaseChatModel):
+    fail: bool = False
+    calls: int = 0
+
+    @property
+    def _llm_type(self) -> str:
+        return "fake-assess"
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> Runnable[Any, Any]:
+        parent = self
+
+        class _Runner(Runnable[Any, Any]):
+            def invoke(self, input: Any, config: Any = None, **kw: Any) -> Any:
+                parent.calls += 1
+                if parent.fail:
+                    raise RuntimeError("LLM unavailable")
+                text = str(input)
+                if "- role: 'Junior Developer'" in text and "- location: 'Bay Area'" in text:
+                    return RequestAssessment(
+                        is_clear=False,
+                        ambiguous_fields=["role", "location"],
+                        questions=[
+                            "Which stack for Junior Developer (Frontend, Backend, Full Stack)?",
+                            "Which city in the Bay Area (e.g., San Francisco, San Jose)?",
+                        ],
+                        reason="Subtle ambiguity caught by LLM.",
+                    )
+                return RequestAssessment(is_clear=True)
+
+        return _Runner()
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="ok"))])
+
+
+def test_hybrid_assess_catches_subtle_llm_ambiguity_and_skips_llm_on_traps() -> None:
+    model = _FakeAssessModel()
+    graph = build_graph(checkpointer=build_checkpointer("memory"), assess_model=model)
+
+    # Layer 1 deterministic trap ("Engineer, Texas") should NOT invoke LLM
+    cfg_trap: RunnableConfig = {"configurable": {"thread_id": "trap-no-llm"}}
+    paused_trap = graph.invoke(
+        {"request": HiringRequest(role="Engineer", location="Texas")},
+        config=cfg_trap,
+    )
+    assert "__interrupt__" in paused_trap
+    assert model.calls == 0
+
+    # Layer 2 LLM catches subtle ambiguity ("Junior Developer, Bay Area")
+    cfg_llm: RunnableConfig = {"configurable": {"thread_id": "subtle-llm"}}
+    paused_llm = graph.invoke(
+        {"request": HiringRequest(role="Junior Developer", location="Bay Area")},
+        config=cfg_llm,
+    )
+    assert "__interrupt__" in paused_llm
+    assert model.calls == 1
+    assert "Bay Area" in paused_llm["__interrupt__"][0].value["questions"][1]
+
+    resumed = graph.invoke(
+        Command(
+            resume=ClarificationResponse(
+                answers=["Backend Python Developer", "San Francisco"],
+                role="Backend Python Developer",
+                location="San Francisco",
+            ).model_dump()
+        ),
+        config=cfg_llm,
+    )
+    assert "__interrupt__" not in resumed
+    assert resumed["brief"] is not None
+
+
+def test_hybrid_assess_falls_back_gracefully_when_llm_fails() -> None:
+    broken = _FakeAssessModel(fail=True)
+    graph = build_graph(checkpointer=build_checkpointer("memory"), assess_model=broken)
+    cfg: RunnableConfig = {"configurable": {"thread_id": "assess-fallback"}}
+
+    res = graph.invoke(
+        {"request": HiringRequest(role="Data Analyst", location="London")},
+        config=cfg,
+    )
+    assert "__interrupt__" not in res
+    assert res["brief"] is not None
+    assert broken.calls == 1

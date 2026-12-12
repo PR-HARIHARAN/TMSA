@@ -68,6 +68,8 @@ def compute_market_stats(
 
     employer_counts = Counter(p.company.strip() for p in relevant_postings if p.company.strip())
     top_employers = sorted(employer_counts.items(), key=lambda x: (-x[1], x[0]))[:10]
+    title_counts = Counter(p.title.strip() for p in relevant_postings if p.title.strip())
+    top_titles = sorted(title_counts.items(), key=lambda x: (-x[1], x[0]))[:10]
 
     ages = [
         age for p in relevant_postings if (age := _parse_age_days(p.created, ref_now)) is not None
@@ -85,6 +87,7 @@ def compute_market_stats(
         currency=salary_summary.currency,
         top_skills=top_skills[:15],
         top_employers=top_employers,
+        top_titles=top_titles,
         median_age_days=median_age_days,
         batches_total=batches_total,
         batches_succeeded=batches_succeeded,

@@ -13,6 +13,8 @@ from langchain_core.runnables import Runnable, RunnableConfig
 from langgraph.types import Command
 
 from talent_scout.graph import build_graph
+from talent_scout.graph.nodes.plan import infer_country
+from talent_scout.llm.prompts.plan import SearchPlanDraft
 from talent_scout.models.request import HiringRequest
 from talent_scout.persistence import build_checkpointer
 from talent_scout.state import AgentInput
@@ -180,3 +182,64 @@ def test_optional_approve_plan_pause_and_edit(tmp_path: Path) -> None:
     snapshot = graph.get_state(config)
     assert "__interrupt__" not in resumed
     assert snapshot.values["plan"].max_days_old == 14
+
+
+class _FakePlanModel(BaseChatModel):
+    fail: bool = False
+
+    @property
+    def _llm_type(self) -> str:
+        return "fake-plan"
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> Runnable[Any, Any]:
+        parent = self
+
+        class _Runner(Runnable[Any, Any]):
+            def invoke(self, input: Any, config: Any = None, **kw: Any) -> Any:
+                if parent.fail:
+                    raise RuntimeError("Plan LLM error")
+                return SearchPlanDraft(
+                    title_variants=["ML Engineer", "Machine Learning Engineer"],
+                    secondary_variants=["AI Engineer"],
+                    broad_variants=["Data Scientist"],
+                    country="de",
+                    normalized_location="Berlin",
+                )
+
+        return _Runner()
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="ok"))])
+
+
+def test_plan_search_llm_resolves_country_and_promotes_tiered_variants(tmp_path: Path) -> None:
+    store = ReplayStore(fixtures_dir=tmp_path)
+    client = AdzunaClient(mode="replay", replay_store=store)
+    graph = build_graph(
+        checkpointer=build_checkpointer("memory"),
+        adzuna_client=client,
+        plan_model=_FakePlanModel(),
+        min_relevant=15,
+    )
+    config: RunnableConfig = {"configurable": {"thread_id": "plan-llm-1"}}
+    initial: AgentInput = {"request": HiringRequest(role="ML Engineer", location="Berlin")}
+
+    graph.invoke(initial, config=config)
+    plan = graph.get_state(config).values["plan"]
+    assert plan.country == "de"
+    assert "Machine Learning Engineer" in plan.title_variants
+    # Broaden Step 1 promoted secondary & broad tiers
+    assert "AI Engineer" in plan.title_variants
+    assert "Data Scientist" in plan.title_variants
+
+
+def test_infer_country_uses_currency_fallback_for_unknown_city() -> None:
+    assert infer_country("Some Small Village", currency="INR") == "in"
+    assert infer_country("Some Small Town", currency="USD") == "us"
+    assert infer_country("Pune") == "in"

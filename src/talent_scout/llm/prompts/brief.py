@@ -32,7 +32,9 @@ class BriefDraft(BaseModel):
 BRIEF_SYSTEM_PROMPT = (
     "You are a talent market analyst writing an executive hiring brief. "
     "Use ONLY the exact numbers provided in MarketStats. Never invent or alter counts, "
-    "salaries, percentages, or dates. If insufficient=true, explicitly state in the summary "
+    "salaries, percentages, or dates. Choose recommended target_title values from "
+    "MarketStats.top_titles when available rather than inventing titles. "
+    "If insufficient=true, explicitly state in the summary "
     "that data is thin. Write summary in 2-3 sentences and outlook_reason in one line."
 )
 

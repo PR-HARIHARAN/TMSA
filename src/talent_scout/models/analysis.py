@@ -43,6 +43,7 @@ class MarketStats(BaseModel):
     currency: str = ""
     top_skills: list[tuple[str, int]] = Field(default_factory=list)
     top_employers: list[tuple[str, int]] = Field(default_factory=list)
+    top_titles: list[tuple[str, int]] = Field(default_factory=list)
     median_age_days: float | None = None
     batches_total: int = 0
     batches_succeeded: int = 0

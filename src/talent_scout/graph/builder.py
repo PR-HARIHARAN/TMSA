@@ -12,19 +12,19 @@ from langgraph.graph.state import CompiledStateGraph
 from talent_scout.graph.nodes import (
     BatchTaskInput,
     ask_user,
-    assess_request,
     broaden_search,
     compute_stats,
     finalize,
     intake_request,
     make_analyse_batch_node,
     make_approve_plan_node,
+    make_assess_request_node,
     make_dispatch_batches_node,
     make_fetch_postings_node,
+    make_plan_search_node,
     make_route_to_batches,
     make_write_brief_node,
     merge_analysis,
-    plan_search,
     validate_brief,
 )
 from talent_scout.graph.routing import (
@@ -41,6 +41,8 @@ def build_graph(
     checkpointer: BaseCheckpointSaver[Any] | None = None,
     *,
     adzuna_client: AdzunaClient | None = None,
+    assess_model: BaseChatModel | None = None,
+    plan_model: BaseChatModel | None = None,
     fetch_model: BaseChatModel | None = None,
     extraction_model: BaseChatModel | None = None,
     brief_model: BaseChatModel | None = None,
@@ -57,6 +59,14 @@ def build_graph(
     )
 
     client = adzuna_client if adzuna_client is not None else AdzunaClient(mode="replay")
+    assess_node = make_assess_request_node(
+        assess_model=assess_model,
+        fallback_model=fallback_model,
+    )
+    plan_node = make_plan_search_node(
+        plan_model=plan_model,
+        fallback_model=fallback_model,
+    )
     approve_node = make_approve_plan_node(enabled=approve_plan_enabled)
     fetch_node = make_fetch_postings_node(
         client,
@@ -74,6 +84,12 @@ def build_graph(
         fallback_model=fallback_model,
     )
 
+    def _assess_request(state: AgentState) -> dict[str, Any]:
+        return assess_node(state)
+
+    def _plan_search(state: AgentState) -> dict[str, Any]:
+        return plan_node(state)
+
     def _approve_plan(state: AgentState) -> dict[str, Any]:
         return approve_node(state)
 
@@ -90,9 +106,9 @@ def build_graph(
         return write_brief_node(state)
 
     builder.add_node("intake_request", intake_request)
-    builder.add_node("assess_request", assess_request)
+    builder.add_node("assess_request", _assess_request)
     builder.add_node("ask_user", ask_user)
-    builder.add_node("plan_search", plan_search)
+    builder.add_node("plan_search", _plan_search)
     builder.add_node("approve_plan", _approve_plan)
     builder.add_node("fetch_postings", _fetch_postings)
     builder.add_node("broaden_search", broaden_search)

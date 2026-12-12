@@ -44,6 +44,9 @@ def broaden_search(state: AgentState) -> dict[str, Any]:
     next_retry = retries_used + 1
     if retries_used == 0:
         new_variants = _broaden_titles(plan.title_variants, req.role)
+        for tiered in (*plan.secondary_variants, *plan.broad_variants):
+            if tiered and tiered not in new_variants:
+                new_variants.append(tiered)
         new_days = max(plan.max_days_old, 60)
         new_plan = plan.model_copy(
             update={"title_variants": new_variants, "max_days_old": new_days}

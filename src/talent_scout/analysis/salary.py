@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from statistics import median, quantiles
+from typing import Literal
 
 from talent_scout.models.posting import Posting
 
@@ -11,6 +12,9 @@ from talent_scout.models.posting import Posting
 WORKING_HOURS_PER_YEAR = 2080
 WORKING_DAYS_PER_YEAR = 250
 MONTHS_PER_YEAR = 12
+QUANTILE_METHOD: Literal["inclusive", "exclusive"] = (
+    "inclusive"  # Pinned to match numpy.percentile default interpolation
+)
 
 # Currency-aware sanity bounds (annualized)
 _SANITY_BOUNDS: dict[str, tuple[float, float]] = {
@@ -96,6 +100,14 @@ def normalize_to_annual(
     return round(amount, 2), False, None
 
 
+def _quartiles_inclusive(values: list[float]) -> tuple[float, float]:
+    """Compute (Q1, Q3) using the pinned inclusive quantile method."""
+    if len(values) < 4:
+        return round(min(values), 2), round(max(values), 2)
+    qs = quantiles(values, n=4, method=QUANTILE_METHOD)
+    return round(qs[0], 2), round(qs[2], 2)
+
+
 def compute_salary_stats(postings: list[Posting]) -> SalarySummary:
     """Compute compensation stats from non-predicted advertised salaries only."""
     if not postings:
@@ -138,8 +150,7 @@ def compute_salary_stats(postings: list[Posting]) -> SalarySummary:
     values = [pt[1] for pt in raw_points]
     outliers_trimmed = 0
     if len(values) >= 8:
-        qs = quantiles(values, n=4)
-        q1_raw, q3_raw = qs[0], qs[2]
+        q1_raw, q3_raw = _quartiles_inclusive(values)
         iqr = q3_raw - q1_raw
         low_fence = q1_raw - 1.5 * iqr
         high_fence = q3_raw + 1.5 * iqr
@@ -150,13 +161,7 @@ def compute_salary_stats(postings: list[Posting]) -> SalarySummary:
             values = [pt[1] for pt in raw_points]
 
     med = round(median(values), 2)
-    if len(values) >= 4:
-        qs_final = quantiles(values, n=4)
-        q1 = round(qs_final[0], 2)
-        q3 = round(qs_final[2], 2)
-    else:
-        q1 = round(min(values), 2)
-        q3 = round(max(values), 2)
+    q1, q3 = _quartiles_inclusive(values)
 
     converted_count = sum(1 for _, _, conv in raw_points if conv)
     converted_share = round(converted_count / len(raw_points), 4)

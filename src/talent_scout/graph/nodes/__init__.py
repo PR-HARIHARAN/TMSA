@@ -9,13 +9,13 @@ from talent_scout.graph.nodes.analyse import (
     merge_analysis,
 )
 from talent_scout.graph.nodes.approve import PlanApprovalResponse, make_approve_plan_node
-from talent_scout.graph.nodes.assess import assess_request
+from talent_scout.graph.nodes.assess import assess_request, make_assess_request_node
 from talent_scout.graph.nodes.brief import finalize, make_write_brief_node, validate_brief
 from talent_scout.graph.nodes.broaden import broaden_search
 from talent_scout.graph.nodes.clarify import ask_user
 from talent_scout.graph.nodes.fetch import make_fetch_postings_node
 from talent_scout.graph.nodes.intake import intake_request
-from talent_scout.graph.nodes.plan import plan_search
+from talent_scout.graph.nodes.plan import make_plan_search_node, plan_search
 
 __all__ = [
     "BatchTaskInput",
@@ -28,8 +28,10 @@ __all__ = [
     "intake_request",
     "make_analyse_batch_node",
     "make_approve_plan_node",
+    "make_assess_request_node",
     "make_dispatch_batches_node",
     "make_fetch_postings_node",
+    "make_plan_search_node",
     "make_route_to_batches",
     "make_write_brief_node",
     "merge_analysis",

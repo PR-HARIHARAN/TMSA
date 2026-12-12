@@ -114,3 +114,17 @@ def test_compute_market_stats_merges_batches_and_computes_age() -> None:
     assert stats.top_skills[0] == ("Python", 2)
     assert stats.top_employers == [("Bank A", 2)]
     assert stats.median_age_days == 10.0
+
+
+def test_inclusive_quartiles_match_pinned_method() -> None:
+    postings = [
+        _posting("A", sal_min=600_000, sal_max=800_000, currency="INR"),
+        _posting("B", sal_min=800_000, sal_max=1_000_000, currency="INR"),
+        _posting("C", sal_min=500_000, sal_max=700_000, currency="INR"),
+        _posting("F", sal_min=60_000, sal_max=60_000, currency="INR", snippet="60,000/month"),
+        _posting("G", sal_min=1_200_000, sal_max=1_600_000, currency="INR"),
+    ]
+    summary = compute_salary_stats(postings)
+    assert summary.median == 720_000.0
+    assert summary.q1 == 700_000.0
+    assert summary.q3 == 900_000.0
