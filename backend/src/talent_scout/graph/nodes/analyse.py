@@ -13,6 +13,7 @@ from langgraph.types import Send
 from talent_scout.analysis.relevance import score_title_relevance
 from talent_scout.analysis.skills import extract_skills_deterministic
 from talent_scout.analysis.stats import compute_market_stats
+from talent_scout.llm.factory import invoke_with_model_fallback
 from talent_scout.llm.prompts.extraction import build_extraction_messages
 from talent_scout.models.analysis import (
     BatchAnalysis,
@@ -122,7 +123,7 @@ def _deterministic_extract_batch(
     return extractions
 
 
-_LLM_SUBCHUNK_SIZE = 25
+_LLM_SUBCHUNK_SIZE = 15
 
 
 def _invoke_chunk(
@@ -138,22 +139,18 @@ def _invoke_chunk(
         title_variants=title_variants,
         postings=chunk,
     )
-    last_error: Exception | None = None
-    for model in (extraction_model, extraction_model, fallback_model):
-        if model is None:
-            continue
-        try:
-            structured = model.with_structured_output(BatchExtractionResult)
-            raw_result = structured.invoke(messages)
-            parsed = (
-                raw_result
-                if isinstance(raw_result, BatchExtractionResult)
-                else BatchExtractionResult.model_validate(raw_result)
-            )
-            return parsed.extractions
-        except Exception as exc:
-            last_error = exc
-    raise RuntimeError(str(last_error) if last_error else "Batch extraction failed")
+
+    def _call(model: BaseChatModel) -> list[PostingExtraction]:
+        structured = model.with_structured_output(BatchExtractionResult)
+        raw_result = structured.invoke(messages)
+        parsed = (
+            raw_result
+            if isinstance(raw_result, BatchExtractionResult)
+            else BatchExtractionResult.model_validate(raw_result)
+        )
+        return parsed.extractions
+
+    return invoke_with_model_fallback((extraction_model, fallback_model), _call)
 
 
 def make_analyse_batch_node(

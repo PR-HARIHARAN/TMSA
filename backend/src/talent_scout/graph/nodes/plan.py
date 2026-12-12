@@ -7,6 +7,7 @@ from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
+from talent_scout.llm.factory import invoke_with_model_fallback
 from talent_scout.llm.prompts.plan import (
     SUPPORTED_ADZUNA_COUNTRIES,
     SearchPlanDraft,
@@ -115,40 +116,41 @@ def make_plan_search_node(
             return {"plan": det_plan}
 
         messages = build_plan_messages(req)
-        for model in (plan_model, fallback_model):
-            if model is None:
-                continue
-            try:
-                structured = model.with_structured_output(SearchPlanDraft)
-                raw = structured.invoke(messages)
-                draft = (
-                    raw if isinstance(raw, SearchPlanDraft) else SearchPlanDraft.model_validate(raw)
-                )
-                country = (
-                    draft.country.lower()
-                    if draft.country.lower() in SUPPORTED_ADZUNA_COUNTRIES
-                    else det_plan.country
-                )
-                variants = [
-                    v.strip() for v in draft.title_variants if v.strip()
-                ] or det_plan.title_variants
-                if req.role.strip() not in variants:
-                    variants.insert(0, req.role.strip())
-                return {
-                    "plan": SearchPlan(
-                        title_variants=variants[:4],
-                        secondary_variants=[
-                            v.strip() for v in draft.secondary_variants if v.strip()
-                        ],
-                        broad_variants=[v.strip() for v in draft.broad_variants if v.strip()],
-                        country=country,
-                        location=draft.normalized_location.strip() or det_plan.location,
-                        max_days_old=det_plan.max_days_old,
-                        target_count=det_plan.target_count,
+        try:
+            draft = invoke_with_model_fallback(
+                (plan_model, fallback_model),
+                lambda m: (
+                    raw
+                    if isinstance(
+                        (raw := m.with_structured_output(SearchPlanDraft).invoke(messages)),
+                        SearchPlanDraft,
                     )
-                }
-            except Exception:
-                continue
+                    else SearchPlanDraft.model_validate(raw)
+                ),
+            )
+            country = (
+                draft.country.lower()
+                if draft.country.lower() in SUPPORTED_ADZUNA_COUNTRIES
+                else det_plan.country
+            )
+            variants = [
+                v.strip() for v in draft.title_variants if v.strip()
+            ] or det_plan.title_variants
+            if req.role.strip() not in variants:
+                variants.insert(0, req.role.strip())
+            return {
+                "plan": SearchPlan(
+                    title_variants=variants[:4],
+                    secondary_variants=[v.strip() for v in draft.secondary_variants if v.strip()],
+                    broad_variants=[v.strip() for v in draft.broad_variants if v.strip()],
+                    country=country,
+                    location=draft.normalized_location.strip() or det_plan.location,
+                    max_days_old=det_plan.max_days_old,
+                    target_count=det_plan.target_count,
+                )
+            }
+        except Exception:
+            pass
 
         return {"plan": det_plan}
 

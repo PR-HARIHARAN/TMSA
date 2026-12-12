@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
+from talent_scout.llm.factory import invoke_with_model_fallback
 from talent_scout.llm.prompts.assess import build_assess_messages
 from talent_scout.models.request import HiringRequest, RequestAssessment
 from talent_scout.state import AgentState
@@ -122,21 +124,18 @@ def make_assess_request_node(
                 answers=state.get("answers", []),
                 clarify_rounds=clarify_rounds,
             )
-            for model in (assess_model, fallback_model):
-                if model is None:
-                    continue
-                try:
-                    structured = model.with_structured_output(RequestAssessment)
-                    raw = structured.invoke(messages)
-                    llm_assessment = (
+            with contextlib.suppress(Exception):
+                assessment = invoke_with_model_fallback(
+                    (assess_model, fallback_model),
+                    lambda m: (
                         raw
-                        if isinstance(raw, RequestAssessment)
+                        if isinstance(
+                            (raw := m.with_structured_output(RequestAssessment).invoke(messages)),
+                            RequestAssessment,
+                        )
                         else RequestAssessment.model_validate(raw)
-                    )
-                    assessment = llm_assessment
-                    break
-                except Exception:
-                    continue
+                    ),
+                )
 
         if not assessment.is_clear and clarify_rounds >= 2:
             return _apply_clarification_cap(assessment, request, clarify_rounds)

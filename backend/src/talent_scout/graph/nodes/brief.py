@@ -14,6 +14,7 @@ from talent_scout.analysis.confidence import (
     score_skill_confidence,
 )
 from talent_scout.analysis.outlook import compute_hiring_outlook
+from talent_scout.llm.factory import invoke_with_model_fallback
 from talent_scout.llm.prompts.brief import BriefDraft, build_brief_messages
 from talent_scout.models.analysis import MarketStats
 from talent_scout.models.brief import (
@@ -154,16 +155,20 @@ def make_write_brief_node(
                 insufficient=insufficient,
                 validation_errors=state.get("validation_errors"),
             )
-            for model in (primary_model, fallback_model):
-                if model is None:
-                    continue
-                try:
-                    structured = model.with_structured_output(BriefDraft)
-                    raw = structured.invoke(messages)
-                    draft = raw if isinstance(raw, BriefDraft) else BriefDraft.model_validate(raw)
-                    break
-                except Exception:
-                    continue
+            try:
+                draft = invoke_with_model_fallback(
+                    (primary_model, fallback_model),
+                    lambda m: (
+                        raw
+                        if isinstance(
+                            (raw := m.with_structured_output(BriefDraft).invoke(messages)),
+                            BriefDraft,
+                        )
+                        else BriefDraft.model_validate(raw)
+                    ),
+                )
+            except Exception:
+                draft = None
 
         if draft is None:
             draft = _deterministic_draft(state, stats, outlook_res.default_reason)

@@ -10,6 +10,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, To
 from langchain_core.tools import BaseTool
 
 from talent_scout.analysis.relevance import filter_relevant_postings
+from talent_scout.llm.factory import invoke_with_model_fallback
 from talent_scout.models.posting import FetchEvent, Posting
 from talent_scout.models.request import SearchPlan
 from talent_scout.state import AgentState, merge_postings
@@ -24,7 +25,6 @@ def _run_tool_loop(
     max_calls: int,
 ) -> tuple[list[Posting], list[FetchEvent], list[str]]:
     """Run a bounded tool-calling loop where the model invokes search_jobs."""
-    bound = chat_model.bind_tools([search_tool])
     messages: list[BaseMessage] = [
         SystemMessage(
             content=(
@@ -49,7 +49,10 @@ def _run_tool_loop(
     calls_made = 0
 
     while calls_made < max_calls:
-        ai_msg = bound.invoke(messages)
+        ai_msg = invoke_with_model_fallback(
+            (chat_model,),
+            lambda m: m.bind_tools([search_tool]).invoke(messages),
+        )
         messages.append(ai_msg)
         tool_calls = getattr(ai_msg, "tool_calls", None) or []
         if not tool_calls:

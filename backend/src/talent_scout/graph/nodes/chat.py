@@ -10,6 +10,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.tools import tool
 
+from talent_scout.llm.factory import invoke_with_model_fallback
 from talent_scout.models.request import HiringRequest
 from talent_scout.state import AgentState
 
@@ -120,15 +121,13 @@ def make_general_chat_node(
 
         ai_msg: BaseMessage | None = None
         last_exc: Exception | None = None
-        for candidate in (chat_model, fallback_model):
-            if candidate is None:
-                continue
-            try:
-                bound = candidate.bind_tools([start_market_scout])
-                ai_msg = bound.invoke(messages)
-                break
-            except Exception as exc:
-                last_exc = exc
+        try:
+            ai_msg = invoke_with_model_fallback(
+                (chat_model, fallback_model),
+                lambda m: m.bind_tools([start_market_scout]).invoke(messages),
+            )
+        except Exception as exc:
+            last_exc = exc
 
         if ai_msg is None:
             return {

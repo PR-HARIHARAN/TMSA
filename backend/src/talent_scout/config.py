@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # LLM models (Groq)
     llm_model_fast: str = "openai/gpt-oss-20b"
     llm_model_primary: str = "openai/gpt-oss-120b"
-    llm_model_fallback: str = "qwen/qwen3.8-27b"
+    llm_model_fallback: str = "openai/gpt-oss-20b"
 
     # Adzuna API behavior
     jobs_api_mode: Literal["live", "replay"] = "live"
