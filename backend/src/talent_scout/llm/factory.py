@@ -6,7 +6,7 @@ import contextlib
 import re
 import time
 from collections.abc import Callable, Sequence
-from typing import Literal
+from typing import Any, Literal
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage, SystemMessage
@@ -101,6 +101,8 @@ def is_tool_validation_error(exc: Exception) -> bool:
             "failed_generation",
             "tool choice is required",
             "did not call a tool",
+            "failed to parse tool call arguments",
+            "tool call arguments",
         )
     )
 
@@ -278,53 +280,66 @@ def invoke_structured_with_fallback[S: BaseModel](
     max_sleep_seconds: float = 20.0,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> S:
-    """Invoke structured output with Groq 429 rotation/waits and json_mode schema fallback."""
+    """Invoke structured output via Groq json_schema, json_mode/tool fallbacks, and 429 rotation."""
+
+    def _validate(raw: Any) -> S:
+        return raw if isinstance(raw, schema) else schema.model_validate(raw)
 
     def _call(model: BaseChatModel) -> S:
-        try:
+        if not isinstance(model, ChatGroq):
             raw = model.with_structured_output(schema).invoke(list(messages))
-            return raw if isinstance(raw, schema) else schema.model_validate(raw)
-        except Exception as exc:
-            if not is_tool_validation_error(exc) or not isinstance(model, ChatGroq):
+            return _validate(raw)
+
+        # On Groq (gpt-oss-20b / gpt-oss-120b), prefer native json_schema over
+        # function_calling to avoid tool-call JSON argument parsing/validation failures.
+        try:
+            return _validate(
+                model.with_structured_output(schema, method="json_schema").invoke(list(messages))
+            )
+        except Exception as schema_exc:
+            if is_rate_limit_error(schema_exc):
                 raise
             _safe_log(
                 "warning",
-                "groq_tool_validation_retrying_structured",
+                "groq_json_schema_falling_back_to_json_mode",
                 model=getattr(model, "model_name", "ChatGroq"),
                 schema=schema.__name__,
-                error=str(exc)[:200],
+                error=str(schema_exc)[:200],
             )
-            try:
-                raw_schema = model.with_structured_output(schema, method="json_schema").invoke(
-                    list(messages)
-                )
-                return (
-                    raw_schema
-                    if isinstance(raw_schema, schema)
-                    else schema.model_validate(raw_schema)
-                )
-            except Exception as schema_exc:
-                if is_rate_limit_error(schema_exc):
-                    raise
-                from langchain_core.output_parsers import PydanticOutputParser
 
-                format_instructions = PydanticOutputParser(
-                    pydantic_object=schema
-                ).get_format_instructions()
-                json_msgs = [
-                    SystemMessage(
-                        content=(
-                            f"Return ONLY valid JSON matching the {schema.__name__} schema. "
-                            "Use [] for empty arrays, never null.\n\n"
-                            f"{format_instructions}"
-                        )
-                    ),
-                    *messages,
-                ]
-                raw_json = model.with_structured_output(schema, method="json_mode").invoke(
-                    json_msgs
-                )
-                return raw_json if isinstance(raw_json, schema) else schema.model_validate(raw_json)
+        try:
+            from langchain_core.output_parsers import PydanticOutputParser
+
+            format_instructions = PydanticOutputParser(
+                pydantic_object=schema
+            ).get_format_instructions()
+            json_msgs = [
+                SystemMessage(
+                    content=(
+                        f"Return ONLY valid JSON matching the {schema.__name__} schema. "
+                        "Use [] for empty arrays, never null.\n\n"
+                        f"{format_instructions}"
+                    )
+                ),
+                *messages,
+            ]
+            return _validate(
+                model.with_structured_output(schema, method="json_mode").invoke(json_msgs)
+            )
+        except Exception as json_exc:
+            if is_rate_limit_error(json_exc):
+                raise
+            _safe_log(
+                "warning",
+                "groq_json_mode_falling_back_to_function_calling",
+                model=getattr(model, "model_name", "ChatGroq"),
+                schema=schema.__name__,
+                error=str(json_exc)[:200],
+            )
+
+        return _validate(
+            model.with_structured_output(schema, method="function_calling").invoke(list(messages))
+        )
 
     return invoke_with_model_fallback(
         models,

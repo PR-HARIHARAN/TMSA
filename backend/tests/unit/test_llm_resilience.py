@@ -88,17 +88,19 @@ def test_expand_candidates_adds_groq_rotation_models_without_duplicates() -> Non
     assert names == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 
 
-def test_posting_extraction_coerces_null_skills_and_tool_validation_fallback() -> None:
+def test_posting_extraction_coerces_null_skills_and_groq_prefers_json_schema() -> None:
     coerced = PostingExtraction.model_validate(
         {"posting_id": "p-1", "relevant": True, "skills": None}
     )
     assert coerced.skills == []
 
-    err = RuntimeError(
+    for msg in (
         "Tool call validation failed: parameters for tool BatchExtractionResult "
-        "did not match schema: errors: [`/extractions/3/skills`: expected array, but got null]"
-    )
-    assert is_tool_validation_error(err) is True
+        "did not match schema: errors: [`/extractions/3/skills`: expected array, but got null]",
+        "Tool choice is required, but model did not call a tool",
+        "Failed to parse tool call arguments as JSON",
+    ):
+        assert is_tool_validation_error(RuntimeError(msg)) is True
 
     class _FakeGroq(ChatGroq):
         calls: list[str] = Field(default_factory=list)
@@ -112,8 +114,6 @@ def test_posting_extraction_coerces_null_skills_and_tool_validation_fallback() -
             class _Runner(Runnable[Any, Any]):
                 def invoke(self, input: Any, config: Any = None, **kw: Any) -> Any:
                     calls_ref.append(method)
-                    if method == "function_calling":
-                        raise err
                     return BatchExtractionResult.model_validate(
                         {"extractions": [{"posting_id": "p-1", "relevant": True, "skills": None}]}
                     )
@@ -126,14 +126,11 @@ def test_posting_extraction_coerces_null_skills_and_tool_validation_fallback() -
         BatchExtractionResult,
         [HumanMessage(content="extract")],
     )
-    assert fake.calls == ["function_calling", "json_schema"]
+    assert fake.calls == ["json_schema"]
     assert res.extractions[0].skills == []
 
 
-def test_tool_choice_required_error_falls_back_to_json_mode() -> None:
-    tool_choice_err = RuntimeError("Tool choice is required, but model did not call a tool")
-    assert is_tool_validation_error(tool_choice_err)
-
+def test_groq_json_schema_falls_back_to_json_mode_and_function_calling() -> None:
     class _FakeGroq(ChatGroq):
         calls: list[str] = Field(default_factory=list)
 
@@ -146,10 +143,8 @@ def test_tool_choice_required_error_falls_back_to_json_mode() -> None:
             class _Runner(Runnable[Any, Any]):
                 def invoke(self, input: Any, config: Any = None, **kw: Any) -> Any:
                     calls_ref.append(method)
-                    if method == "function_calling":
-                        raise tool_choice_err
-                    if method == "json_schema":
-                        raise RuntimeError("json_schema unsupported")
+                    if method in ("json_schema", "json_mode"):
+                        raise RuntimeError(f"{method} rejected")
                     return BatchExtractionResult.model_validate(
                         {"extractions": [{"posting_id": "p-2", "relevant": True, "skills": []}]}
                     )
@@ -162,7 +157,7 @@ def test_tool_choice_required_error_falls_back_to_json_mode() -> None:
         BatchExtractionResult,
         [HumanMessage(content="extract")],
     )
-    assert fake.calls == ["function_calling", "json_schema", "json_mode"]
+    assert fake.calls == ["json_schema", "json_mode", "function_calling"]
     assert res.extractions[0].posting_id == "p-2"
 
 

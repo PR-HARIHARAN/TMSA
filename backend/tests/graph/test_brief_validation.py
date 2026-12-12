@@ -164,3 +164,18 @@ def test_thin_data_brief_flags_caveat_explicitly(tmp_path: Path) -> None:
     assert brief.outlook == "Hard to fill"
     assert "thin" in brief.summary.lower()
     assert any("thin-data caveat" in n.lower() for n in brief.run_notes)
+
+
+def test_summary_sentence_counter_ignores_decimals_and_clamps_verbose_drafts() -> None:
+    from talent_scout.graph.nodes.brief import _clamp_summary_sentences, _split_sentences
+
+    summary_with_decimals = (
+        "There are 40 relevant U.S. roles at a 62.5% disclosure rate. "
+        "Median salary is $85.5k across top employers. "
+        "SQL and Python lead hiring demand."
+    )
+    assert len(_split_sentences(summary_with_decimals)) == 3
+
+    verbose = "One. Two. Three. Four. Five."
+    clamped = _clamp_summary_sentences(verbose, insufficient=False)
+    assert len(_split_sentences(clamped)) == 3

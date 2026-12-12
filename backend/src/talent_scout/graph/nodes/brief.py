@@ -214,7 +214,7 @@ def make_write_brief_node(
         run_notes = _build_run_notes(state, stats)
 
         brief = MarketBrief(
-            summary=draft.summary,
+            summary=_clamp_summary_sentences(draft.summary, insufficient=insufficient),
             insights=insights,
             recommendations=recommendations,
             outlook=outlook_res.outlook,
@@ -230,6 +230,32 @@ def make_write_brief_node(
     return write_brief
 
 
+_ABBREV_DOT_RE = re.compile(r"\b(U\.S|U\.K|e\.g|i\.e|vs|etc|Dr|Mr|Ms|Sr|Jr)\.", re.IGNORECASE)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<!\d)[.!?]+(?=\s+|$)")
+
+
+def _split_sentences(text: str) -> list[str]:
+    """Split prose into sentences without breaking on decimals or common abbreviations."""
+    masked = _ABBREV_DOT_RE.sub(lambda m: m.group(0).replace(".", "\x00"), text.strip())
+    parts = [p.replace("\x00", ".").strip() for p in _SENTENCE_SPLIT_RE.split(masked) if p.strip()]
+    return parts
+
+
+def _clamp_summary_sentences(summary: str, *, insufficient: bool) -> str:
+    """Keep LLM summaries within 2-4 sentences so verbose outputs don't fail validation."""
+    sentences = _split_sentences(summary)
+    if len(sentences) <= 4:
+        return summary.strip()
+    kept = sentences[:3]
+    if insufficient and not any("thin" in s.lower() or "insufficient" in s.lower() for s in kept):
+        thin_sentence = next(
+            (s for s in sentences[3:] if "thin" in s.lower() or "insufficient" in s.lower()),
+            "Sample size is thin after broadening",
+        )
+        kept = [*sentences[:2], thin_sentence]
+    return ". ".join(s.rstrip(".!?") for s in kept) + "."
+
+
 def validate_brief(state: AgentState) -> dict[str, Any]:
     """Validate schema, sentence bounds, number-to-stats consistency, outlook, and run notes."""
     brief = state.get("brief")
@@ -239,7 +265,7 @@ def validate_brief(state: AgentState) -> dict[str, Any]:
     if brief is None:
         return {"validation_errors": ["MarketBrief is missing."]}
 
-    sentences = [s for s in re.split(r"[.!?]+", brief.summary.strip()) if s.strip()]
+    sentences = _split_sentences(brief.summary)
     if not (2 <= len(sentences) <= 4):
         errors.append(f"Summary must be 2-3 sentences (found {len(sentences)}).")
 

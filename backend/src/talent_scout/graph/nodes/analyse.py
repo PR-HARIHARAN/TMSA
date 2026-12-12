@@ -123,7 +123,7 @@ def _deterministic_extract_batch(
     return extractions
 
 
-_LLM_SUBCHUNK_SIZE = 15
+_LLM_SUBCHUNK_SIZE = 10
 
 
 def _invoke_chunk(
