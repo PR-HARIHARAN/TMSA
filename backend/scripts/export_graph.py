@@ -9,8 +9,10 @@ from PIL import Image
 
 from talent_scout.graph import build_graph
 
+_DEFAULT_DOCS_DIR = Path(__file__).resolve().parents[2] / "docs"
 
-def export_mermaid(docs_dir: Path = Path("docs")) -> tuple[Path, Path, Path]:
+
+def export_mermaid(docs_dir: Path = _DEFAULT_DOCS_DIR) -> tuple[Path, Path, Path]:
     """Generate Mermaid (.mmd, .md) and JPG (.jpg) from LangGraph under docs/."""
     docs_dir.mkdir(parents=True, exist_ok=True)
     drawable = build_graph().get_graph()

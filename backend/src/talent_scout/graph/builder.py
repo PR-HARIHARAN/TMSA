@@ -51,7 +51,7 @@ def build_graph(
     min_relevant: int = 15,
     max_postings_analysed: int = 400,
 ) -> CompiledStateGraph[AgentState, None, AgentInput, AgentOutput]:
-    """Build and compile the Talent Market Scout StateGraph."""
+
     builder: StateGraph[AgentState, None, AgentInput, AgentOutput] = StateGraph(
         AgentState,
         input_schema=AgentInput,
