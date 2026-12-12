@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import math
 import threading
+import time
 from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import Any, TypedDict
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -144,7 +146,30 @@ def _invoke_chunk(
         (extraction_model, fallback_model),
         BatchExtractionResult,
         messages,
+        max_wait_cycles=1,
+        max_sleep_seconds=6.0,
     ).extractions
+
+
+def _emit_chunk_status(batch_index: int, done_postings: int, total_postings: int) -> None:
+    try:
+        from langgraph.config import get_stream_writer
+
+        writer = get_stream_writer()
+        writer(
+            {
+                "type": "status.text",
+                "data": {
+                    "text": (
+                        f"Analysing batch {batch_index + 1}: "
+                        f"{done_postings}/{total_postings} postings"
+                    ),
+                    "node": "analyse_batch",
+                },
+            }
+        )
+    except Exception:
+        pass
 
 
 def make_analyse_batch_node(
@@ -153,6 +178,8 @@ def make_analyse_batch_node(
     fallback_model: BaseChatModel | None = None,
     max_concurrency: int = 4,
     subchunk_size: int = _LLM_SUBCHUNK_SIZE,
+    chunk_workers: int = 2,
+    batch_timeout_seconds: float = 90.0,
 ) -> Callable[[BatchTaskInput], dict[str, Any]]:
     """Build the parallel analyse_batch worker with bounded concurrency and failure isolation."""
     semaphore = threading.Semaphore(max_concurrency)
@@ -167,34 +194,142 @@ def make_analyse_batch_node(
             extractions = _deterministic_extract_batch(postings, task["title_variants"])
             return {"batch_results": [BatchAnalysis(batch_index=idx, extractions=extractions)]}
 
+        chunks = [
+            postings[start : start + subchunk_size]
+            for start in range(0, len(postings), subchunk_size)
+        ]
         all_extractions: list[PostingExtraction] = []
+        total_postings = len(postings)
+        done_postings = 0
+        deadline = time.monotonic() + batch_timeout_seconds
+
         with semaphore:
-            try:
-                for start in range(0, len(postings), subchunk_size):
-                    chunk = postings[start : start + subchunk_size]
+            if len(chunks) == 1:
+                try:
                     all_extractions.extend(
                         _invoke_chunk(
-                            chunk,
+                            chunks[0],
                             target_role=task["target_role"],
                             title_variants=task["title_variants"],
                             extraction_model=extraction_model,
                             fallback_model=fallback_model,
                         )
                     )
-                return {
-                    "batch_results": [BatchAnalysis(batch_index=idx, extractions=all_extractions)]
-                }
-            except Exception as exc:
+                    return {
+                        "batch_results": [
+                            BatchAnalysis(batch_index=idx, extractions=all_extractions)
+                        ]
+                    }
+                except Exception as exc:
+                    return {
+                        "batch_results": [
+                            BatchAnalysis(
+                                batch_index=idx,
+                                extractions=all_extractions,
+                                failed=True,
+                                error=str(exc),
+                            )
+                        ]
+                    }
+
+            workers = max(1, min(chunk_workers, len(chunks)))
+            executor = ThreadPoolExecutor(max_workers=workers)
+            chunk_iter = iter(chunks)
+            pending: dict[Future[list[PostingExtraction]], int] = {}
+            timed_out = False
+            failed_exc: Exception | None = None
+
+            try:
+                for _ in range(workers):
+                    nxt = next(chunk_iter, None)
+                    if nxt is None:
+                        break
+                    fut = executor.submit(
+                        _invoke_chunk,
+                        nxt,
+                        target_role=task["target_role"],
+                        title_variants=task["title_variants"],
+                        extraction_model=extraction_model,
+                        fallback_model=fallback_model,
+                    )
+                    pending[fut] = len(nxt)
+
+                while pending:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        timed_out = True
+                        break
+
+                    done_set, _ = wait(
+                        pending.keys(),
+                        timeout=remaining,
+                        return_when=FIRST_COMPLETED,
+                    )
+                    if not done_set:
+                        timed_out = True
+                        break
+
+                    for fut in done_set:
+                        chunk_len = pending.pop(fut)
+                        try:
+                            all_extractions.extend(fut.result())
+                            done_postings += chunk_len
+                            _emit_chunk_status(idx, done_postings, total_postings)
+                        except Exception as exc:
+                            failed_exc = exc
+                            break
+
+                        if time.monotonic() >= deadline:
+                            timed_out = True
+                            break
+
+                        nxt = next(chunk_iter, None)
+                        if nxt is not None:
+                            new_fut = executor.submit(
+                                _invoke_chunk,
+                                nxt,
+                                target_role=task["target_role"],
+                                title_variants=task["title_variants"],
+                                extraction_model=extraction_model,
+                                fallback_model=fallback_model,
+                            )
+                            pending[new_fut] = len(nxt)
+
+                    if failed_exc is not None or timed_out:
+                        break
+            finally:
+                for f in pending:
+                    f.cancel()
+                executor.shutdown(wait=False, cancel_futures=True)
+
+            if failed_exc is not None:
                 return {
                     "batch_results": [
                         BatchAnalysis(
                             batch_index=idx,
                             extractions=all_extractions,
                             failed=True,
-                            error=str(exc),
+                            error=str(failed_exc),
                         )
                     ]
                 }
+
+            if timed_out:
+                return {
+                    "batch_results": [
+                        BatchAnalysis(
+                            batch_index=idx,
+                            extractions=all_extractions,
+                            failed=True,
+                            error=(
+                                f"Batch {idx} LLM extraction budget ({batch_timeout_seconds:.0f}s) "
+                                "reached; remaining postings analysed deterministically."
+                            ),
+                        )
+                    ]
+                }
+
+            return {"batch_results": [BatchAnalysis(batch_index=idx, extractions=all_extractions)]}
 
     return analyse_batch
 

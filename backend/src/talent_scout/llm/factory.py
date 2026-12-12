@@ -51,13 +51,15 @@ def build_chat_model(
         "fallback": settings.llm_model_fallback,
     }
     selected = model_map[tier]
+    reasoning_effort = "low" if tier in ("fast", "fallback") else None
     return ChatGroq(
         model=selected,
         api_key=settings.groq_api_key,
         temperature=temperature,
-        max_retries=1,
+        max_retries=0,
         timeout=timeout,
         max_tokens=max_tokens,
+        reasoning_effort=reasoning_effort,
     )
 
 
@@ -192,8 +194,9 @@ def _expand_candidates(
                     model=alt_name,
                     api_key=groq_anchor.groq_api_key,
                     temperature=getattr(groq_anchor, "temperature", 0.0) or 0.0,
-                    max_retries=1,
+                    max_retries=0,
                     timeout=getattr(groq_anchor, "request_timeout", 30.0) or 30.0,
+                    reasoning_effort=getattr(groq_anchor, "reasoning_effort", None),
                 )
             )
 
