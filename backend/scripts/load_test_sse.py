@@ -268,7 +268,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Concurrent SSE load test")
     parser.add_argument("--concurrency", type=int, default=50)
     args = parser.parse_args()
-    report = asyncio.run(run_load_test(args.concurrency))
+    report = asyncio.run(run_load_test(args.concurrency), loop_factory=asyncio.SelectorEventLoop)
     print(json.dumps(report, indent=2))
 
 

@@ -24,3 +24,9 @@ coverage.xml
 *.db
 *.sqlite*
 logs/
+
+# Frontend (Node / Vite / Vercel)
+node_modules/
+frontend/dist/
+frontend/.vite/
+.vercel/

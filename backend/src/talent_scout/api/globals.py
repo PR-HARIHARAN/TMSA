@@ -24,9 +24,13 @@ _SENSITIVE_KEYS: frozenset[str] = frozenset(
         "groq_api_key",
         "supabase_key",
         "database_url",
+        "x-groq-api-key",
+        "x-adzuna-app-id",
+        "x-adzuna-app-key",
     }
 )
 _QUERY_SECRET_RE = re.compile(r"(?i)(app_id|app_key|api_key|token|secret|password)=([^&\s]+)")
+_GROQ_KEY_RE = re.compile(r"gsk_[A-Za-z0-9_-]{8,}")
 
 
 def sanitize_untrusted_text(text: str, *, max_len: int = 500) -> str:
@@ -67,9 +71,10 @@ def redact_secrets(value: Any) -> Any:
     if isinstance(value, list):
         return [redact_secrets(item) for item in value]
     if isinstance(value, str):
-        if "http://" in value or "https://" in value:
-            return redact_url(_QUERY_SECRET_RE.sub(r"\1=[REDACTED]", value))
-        return _QUERY_SECRET_RE.sub(r"\1=[REDACTED]", value)
+        masked = _GROQ_KEY_RE.sub("gsk_[REDACTED]", value)
+        if "http://" in masked or "https://" in masked:
+            return redact_url(_QUERY_SECRET_RE.sub(r"\1=[REDACTED]", masked))
+        return _QUERY_SECRET_RE.sub(r"\1=[REDACTED]", masked)
     return value
 
 
@@ -93,6 +98,7 @@ class SharedResources:
 
 
 NODE_METADATA: list[dict[str, Any]] = [
+    {"node": "general_chat", "label": "General assistant", "index": 0, "user_visible": True},
     {"node": "intake_request", "label": "Validating request", "index": 1, "user_visible": False},
     {
         "node": "assess_request",
@@ -132,5 +138,21 @@ TOOL_REGISTRY: list[dict[str, Any]] = [
             "page": {"type": "integer", "label": "Page"},
             "max_days_old": {"type": "integer", "label": "Max age (days)"},
         },
-    }
+    },
+    {
+        "name": "start_market_scout",
+        "label": "Start Market Scout Pipeline",
+        "icon": "play",
+        "description": (
+            "Invoked by the general chat assistant when a hiring market brief is requested, "
+            "launching the full LangGraph research workflow."
+        ),
+        "arg_schema": {
+            "role": {"type": "string", "label": "Target role"},
+            "location": {"type": "string", "label": "Target location"},
+            "seniority": {"type": "string", "label": "Seniority"},
+            "remote": {"type": "string", "label": "Work mode"},
+            "currency": {"type": "string", "label": "Currency"},
+        },
+    },
 ]

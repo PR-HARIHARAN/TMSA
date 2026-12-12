@@ -7,6 +7,13 @@ from typing import Literal
 from talent_scout.state import AgentState
 
 
+def route_after_chat(state: AgentState) -> Literal["intake_request", "__end__"]:
+    """Enter the market scout pipeline when requested via tool call, else end chat turn."""
+    if state.get("should_run_scout", True):
+        return "intake_request"
+    return "__end__"
+
+
 def route_after_assess(state: AgentState) -> Literal["plan_search", "ask_user"]:
     """Route to search planning when clear, otherwise pause for user clarification."""
     assessment = state.get("assessment")

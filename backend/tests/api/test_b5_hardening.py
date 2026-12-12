@@ -34,6 +34,8 @@ def _settings() -> Settings:
         groq_api_key=SecretStr("gsk_secret_b5"),
         adzuna_app_id=SecretStr("adzuna_id_b5"),
         adzuna_app_key=SecretStr("adzuna_key_b5"),
+        agent_mode="simulated",
+        jobs_api_mode="replay",
         supabase_jwt_mode="hs256",
         supabase_jwt_secret=SecretStr("test-secret-key-at-least-32-bytes-long"),
     )

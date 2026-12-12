@@ -18,12 +18,19 @@ from talent_scout.api.repositories import deterministic_conversation_title
 from talent_scout.config import Settings
 
 
-def _test_settings(*, jwt_secret: str = "test-secret-key-at-least-32-bytes-long") -> Settings:
+def _test_settings(
+    *,
+    jwt_secret: str = "test-secret-key-at-least-32-bytes-long",
+    require_auth: bool = False,
+) -> Settings:
     return Settings(
         _env_file=None,  # type: ignore[call-arg]
         groq_api_key=SecretStr("gsk_test"),
         adzuna_app_id=SecretStr("test_id"),
         adzuna_app_key=SecretStr("test_key"),
+        agent_mode="simulated",
+        jobs_api_mode="replay",
+        require_auth=require_auth,
         supabase_jwt_mode="hs256",
         supabase_jwt_secret=SecretStr(jwt_secret),
         database_url=SecretStr(""),
@@ -147,8 +154,21 @@ def test_healthz_and_readyz_and_security_headers() -> None:
         assert r_ready_ok.json()["database"] == "ok"
 
 
+def test_open_access_without_auth_by_default() -> None:
+    app = create_app(_test_settings(require_auth=False), db_resources=_FakeDB(), connect_db=False)  # type: ignore[arg-type]
+    client_id = str(uuid.uuid4())
+    with TestClient(app) as client:
+        r_me = client.get("/api/me")
+        assert r_me.status_code == 200
+        assert r_me.json()["daily_run_limit"] == 100
+
+        r_scoped = client.get("/api/me", headers={"X-Client-ID": client_id})
+        assert r_scoped.status_code == 200
+        assert r_scoped.json()["user_id"] == client_id
+
+
 def test_jwt_auth_rejects_missing_expired_and_enforces_anonymous_quota() -> None:
-    app = create_app(_test_settings(), db_resources=_FakeDB(), connect_db=False)  # type: ignore[arg-type]
+    app = create_app(_test_settings(require_auth=True), db_resources=_FakeDB(), connect_db=False)  # type: ignore[arg-type]
     uid = str(uuid.uuid4())
     anon_token = _make_token(user_id=uid, is_anonymous=True)
     reg_token = _make_token(user_id=uid, is_anonymous=False)

@@ -24,6 +24,7 @@ class RuntimeSignal:
     interrupt_payload: dict[str, Any] = field(default_factory=dict)
     response_schema: dict[str, Any] = field(default_factory=dict)
     brief: dict[str, Any] | None = None
+    chat_reply: str | None = None
     stats: dict[str, Any] | None = None
     markdown: str | None = None
     postings: list[dict[str, Any]] = field(default_factory=list)
@@ -41,6 +42,9 @@ class AgentRuntime(Protocol):
         user_input: HiringRequest | None,
         resume: Any | None,
         emitter: EventEmitter,
+        user_message: str | None = None,
+        chat_options: dict[str, Any] | None = None,
+        user_credentials: dict[str, str] | None = None,
     ) -> AsyncIterator[RuntimeSignal]: ...
 
 
@@ -56,6 +60,38 @@ class SimulatedRuntime:
         self.step_delay_s = step_delay_s
         self.simulate_batch_failure = simulate_batch_failure
 
+    @staticmethod
+    def _coerce_simulated_request(
+        user_message: str, chat_options: dict[str, Any] | None
+    ) -> tuple[bool, HiringRequest | None]:
+        text = user_message.strip()
+        lower = text.lower()
+        casual_prefixes = ("hi", "hello", "hey", "help", "what can", "how do", "who are", "thanks")
+        if any(lower.startswith(p) for p in casual_prefixes) and " in " not in lower:
+            return False, None
+
+        opts = chat_options or {}
+        role = text
+        location = "London"
+        if " in " in lower:
+            idx = lower.rfind(" in ")
+            role = text[:idx].strip() or "Data Analyst"
+            location = text[idx + 4 :].strip() or "London"
+        elif "engineer" in lower and "texas" in lower:
+            role = "Engineer"
+            location = "Texas"
+        for prefix in ("scout ", "find ", "search ", "hire ", "hiring ", "check "):
+            if role.lower().startswith(prefix):
+                role = role[len(prefix) :].strip()
+        return True, HiringRequest(
+            role=(role or "Data Analyst")[:200],
+            location=location[:200],
+            seniority=opts.get("seniority"),
+            remote=opts.get("remote") or "any",
+            currency=opts.get("currency"),
+            notes=opts.get("notes"),
+        )
+
     async def stream(
         self,
         *,
@@ -63,12 +99,100 @@ class SimulatedRuntime:
         user_input: HiringRequest | None,
         resume: Any | None,
         emitter: EventEmitter,
+        user_message: str | None = None,
+        chat_options: dict[str, Any] | None = None,
+        user_credentials: dict[str, str] | None = None,
     ) -> AsyncIterator[RuntimeSignal]:
+        _ = user_credentials
         started = time.monotonic()
-        req = user_input or HiringRequest(role="Data Analyst", location="Bangalore")
+        req = user_input
+
+        if resume is None and user_message is not None and req is None:
+            await emitter.emit("run.status", {"status": "running"})
+            await emitter.emit(
+                "step.started",
+                {"node": "general_chat", "label": "General assistant", "index": 0},
+            )
+            should_run, coerced = self._coerce_simulated_request(user_message, chat_options)
+            if not should_run or coerced is None:
+                reply = (
+                    "I am Talent Market Scout. Ask me general hiring questions, or name a role "
+                    "and market (for example, 'Data Analyst in Bangalore' or 'Engineer in Texas') "
+                    "to launch the market research pipeline."
+                )
+                msg_id = f"msg-{uuid.uuid4().hex[:8]}"
+                await emitter.emit(
+                    "message.started",
+                    {"message_id": msg_id, "channel": "assistant"},
+                )
+                await emitter.emit(
+                    "message.delta",
+                    {"message_id": msg_id, "channel": "assistant", "delta": reply},
+                )
+                await emitter.emit(
+                    "message.completed",
+                    {"message_id": msg_id, "channel": "assistant", "text": reply},
+                )
+                await emitter.emit(
+                    "step.completed",
+                    {
+                        "node": "general_chat",
+                        "label": "General assistant",
+                        "index": 0,
+                        "summary": "Replied in general chat",
+                        "duration_ms": 10.0,
+                    },
+                )
+                usage = {"tokens_in": 40, "tokens_out": 36, "api_calls": 0}
+                await emitter.emit("usage", usage)
+                await emitter.emit(
+                    "run.completed",
+                    {
+                        "status": "completed",
+                        "duration_ms": round((time.monotonic() - started) * 1000, 1),
+                    },
+                )
+                yield RuntimeSignal(kind="completed", chat_reply=reply, usage=usage)
+                return
+
+            req = coerced
+            tc_id = f"tc-chat-{uuid.uuid4().hex[:6]}"
+            await emitter.emit(
+                "tool.call.started",
+                {
+                    "tool_call_id": tc_id,
+                    "name": "start_market_scout",
+                    "label": "Start Market Scout Pipeline",
+                    "args": req.model_dump(exclude_none=True),
+                    "node": "general_chat",
+                },
+            )
+            await emitter.emit(
+                "tool.call.completed",
+                {
+                    "tool_call_id": tc_id,
+                    "duration_ms": 14.0,
+                    "attempts": 1,
+                    "result_summary": {"role": req.role, "location": req.location},
+                },
+            )
+            await emitter.emit(
+                "step.completed",
+                {
+                    "node": "general_chat",
+                    "label": "General assistant",
+                    "index": 0,
+                    "summary": "Launched start_market_scout",
+                    "duration_ms": 16.0,
+                },
+            )
+
+        if req is None:
+            req = HiringRequest(role="Data Analyst", location="Bangalore")
 
         if resume is None:
-            await emitter.emit("run.status", {"status": "running"})
+            if user_message is None:
+                await emitter.emit("run.status", {"status": "running"})
 
             # 1. intake_request
             await emitter.emit(
@@ -380,6 +504,43 @@ class SimulatedRuntime:
             {"message_id": msg_id, "channel": "assistant", "text": summary_text},
         )
 
+        sim_postings: list[dict[str, Any]] = [
+            {
+                "posting_id": "sim-1",
+                "title": req.role,
+                "company": "Acme Analytics",
+                "location": req.location,
+                "salary_min": 95000.0,
+                "salary_max": 155000.0,
+                "currency": stats_data["currency"],
+                "salary_is_predicted": False,
+                "posted_at": "2026-12-10T10:00:00Z",
+                "url": "https://www.adzuna.com",
+                "snippet": f"Seeking {req.role} experienced with SQL, Python, and Power BI.",
+                "fingerprint": "sim-fp-1",
+                "relevant": True,
+                "relevance_score": 1.0,
+                "extraction": {"skills": ["SQL", "Python", "Power BI"]},
+            },
+            {
+                "posting_id": "sim-2",
+                "title": f"Senior {req.role}",
+                "company": "Beta Tech",
+                "location": req.location,
+                "salary_min": None,
+                "salary_max": None,
+                "currency": stats_data["currency"],
+                "salary_is_predicted": False,
+                "posted_at": "2026-12-09T12:00:00Z",
+                "url": "https://www.adzuna.com",
+                "snippet": f"{req.role} role building reporting pipelines and dashboards.",
+                "fingerprint": "sim-fp-2",
+                "relevant": True,
+                "relevance_score": 0.95,
+                "extraction": {"skills": ["SQL", "Python"]},
+            },
+        ]
+
         brief_data: dict[str, Any] = {
             "summary": summary_text,
             "outlook": "Favourable",
@@ -416,6 +577,22 @@ class SimulatedRuntime:
                 "Postings: fetched=100, relevant=82, disclosed=34 (41%)",
                 "Source attribution: The Adzuna API (https://www.adzuna.com).",
             ],
+            "evidence_index": {
+                "sim-1": {
+                    "id": "sim-1",
+                    "title": req.role,
+                    "company": "Acme Analytics",
+                    "location": req.location,
+                    "url": "https://www.adzuna.com",
+                },
+                "sim-2": {
+                    "id": "sim-2",
+                    "title": f"Senior {req.role}",
+                    "company": "Beta Tech",
+                    "location": req.location,
+                    "url": "https://www.adzuna.com",
+                },
+            },
             "attribution": (
                 "Job postings and salary data powered by The Adzuna API (https://www.adzuna.com)."
             ),
@@ -423,13 +600,6 @@ class SimulatedRuntime:
         await emitter.emit(
             "artifact.updated",
             {"artifact": "brief", "version": 1, "data": brief_data},
-        )
-        await emitter.emit(
-            "brief.ready",
-            {
-                "brief_url": f"/api/runs/{run_id}/brief?format=json",
-                "summary": summary_text,
-            },
         )
         await emitter.emit(
             "step.completed",
@@ -443,17 +613,26 @@ class SimulatedRuntime:
         )
 
         usage_data = {"tokens_in": 1100, "tokens_out": 380, "api_calls": 2}
-        await emitter.emit("usage", usage_data)
-        elapsed_ms = round((time.monotonic() - started) * 1000, 1)
-        await emitter.emit(
-            "run.completed",
-            {"status": "completed", "duration_ms": elapsed_ms},
-        )
-
+        # Yield before brief.ready / run.completed so RunManager saves the brief to Postgres first
         yield RuntimeSignal(
             kind="completed",
             brief=brief_data,
             stats=stats_data,
             markdown=f"# Talent Market Brief\n\n{summary_text}\n",
+            postings=sim_postings,
             usage=usage_data,
+        )
+
+        await emitter.emit(
+            "brief.ready",
+            {
+                "brief_url": f"/api/runs/{run_id}/brief?format=json",
+                "summary": summary_text,
+            },
+        )
+        await emitter.emit("usage", usage_data)
+        elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+        await emitter.emit(
+            "run.completed",
+            {"status": "completed", "duration_ms": elapsed_ms},
         )

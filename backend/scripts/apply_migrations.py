@@ -25,4 +25,4 @@ async def apply_all(migrations_dir: Path = Path("supabase/migrations")) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(apply_all())
+    asyncio.run(apply_all(), loop_factory=asyncio.SelectorEventLoop)

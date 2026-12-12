@@ -7,25 +7,17 @@ services:
     healthCheckPath: /healthz
     autoDeploy: true
     envVars:
-      - key: GROQ_API_KEY
-        sync: false
-      - key: ADZUNA_APP_ID
-        sync: false
-      - key: ADZUNA_APP_KEY
-        sync: false
-      - key: JOBS_API_MODE
-        value: live
+      - key: REQUIRE_AUTH
+        value: "false"
+      - key: ALLOW_CLIENT_KEYS
+        value: "true"
       - key: AGENT_MODE
+        value: live
+      - key: JOBS_API_MODE
         value: live
       - key: CHECKPOINTER_BACKEND
         value: supabase
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_KEY
-        sync: false
       - key: DATABASE_URL
         sync: false
-      - key: SUPABASE_JWT_MODE
-        value: jwks
       - key: CORS_ALLOW_ORIGINS
         sync: false

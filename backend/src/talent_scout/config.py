@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,17 +18,17 @@ class Settings(BaseSettings):
         populate_by_name=True,
     )
 
-    # Required credentials
+    # LLM (Groq)
     groq_api_key: SecretStr = Field(
-        ...,
+        default=SecretStr(""),
         validation_alias=AliasChoices("GROQ_API_KEY", "groq_api_key"),
     )
     adzuna_app_id: SecretStr = Field(
-        ...,
+        default=SecretStr(""),
         validation_alias=AliasChoices("ADZUNA_APP_ID", "app_id", "adzuna_app_id"),
     )
     adzuna_app_key: SecretStr = Field(
-        ...,
+        default=SecretStr(""),
         validation_alias=AliasChoices("ADZUNA_APP_KEY", "app_key", "adzuna_app_key"),
     )
 
@@ -38,11 +38,11 @@ class Settings(BaseSettings):
     llm_model_fallback: str = "qwen/qwen3.8-27b"
 
     # Adzuna API behavior
-    jobs_api_mode: Literal["live", "replay"] = "replay"
+    jobs_api_mode: Literal["live", "replay"] = "live"
     adzuna_default_country: str = "gb"
 
     # Agent controls & budgets
-    agent_mode: Literal["simulated", "live"] = "simulated"
+    agent_mode: Literal["simulated", "live"] = "live"
     approve_plan: bool = False
     max_postings_analysed: int = Field(default=400, ge=1, le=2000)
     max_api_calls_per_run: int = Field(default=10, ge=1, le=100)
@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     db_pool_max_size: int = Field(default=5, ge=1, le=20)
 
     # FastAPI & Auth
+    require_auth: bool = False
+    allow_client_keys: bool = False
     supabase_jwt_mode: Literal["jwks", "hs256"] = "jwks"
     supabase_jwt_secret: SecretStr = SecretStr("")
     supabase_jwt_audience: str = "authenticated"
@@ -75,14 +77,17 @@ class Settings(BaseSettings):
     # Observability
     log_level: str = "INFO"
 
-    @field_validator("groq_api_key", "adzuna_app_id", "adzuna_app_key")
-    @classmethod
-    def _require_non_empty_secret(cls, value: SecretStr) -> SecretStr:
-        if not value.get_secret_value().strip():
-            raise ValueError("Required secret must not be empty")
-        return value
+    @model_validator(mode="after")
+    def _require_server_secrets_unless_byok(self) -> Settings:
+        if self.allow_client_keys:
+            return self
+        for field_name in ("groq_api_key", "adzuna_app_id", "adzuna_app_key"):
+            val = getattr(self, field_name).get_secret_value().strip()
+            if not val:
+                raise ValueError(f"Required secret {field_name} must not be empty")
+        return self
 
 
 def load_settings() -> Settings:
     """Instantiate and validate application settings from environment/.env."""
-    return Settings()  # type: ignore[call-arg]
+    return Settings()

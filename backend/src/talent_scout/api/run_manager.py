@@ -91,6 +91,15 @@ def validate_resume_value(
         ) from exc
 
 
+def _unpack_run_input(
+    payload: dict[str, Any],
+) -> tuple[HiringRequest | None, str | None, dict[str, Any] | None]:
+    if isinstance(payload.get("message"), str) and payload["message"].strip():
+        opts = payload.get("options")
+        return None, str(payload["message"]).strip(), dict(opts) if isinstance(opts, dict) else None
+    return HiringRequest.model_validate(payload), None, None
+
+
 class RunManager:
     """Owns background run tasks, concurrency gates, heartbeats, and graceful shutdown."""
 
@@ -130,12 +139,40 @@ class RunManager:
             self._logger.warning("stale_runs_marked_interrupted", count=count)
         return count
 
+    def _validate_live_credentials(self, user_credentials: dict[str, str] | None) -> None:
+        if self.settings.agent_mode != "live":
+            return
+        creds = user_credentials or {}
+        has_groq = bool(
+            creds.get("groq_api_key", "").strip()
+            or self.settings.groq_api_key.get_secret_value().strip()
+        )
+        has_adzuna = bool(
+            (
+                creds.get("adzuna_app_id", "").strip()
+                or self.settings.adzuna_app_id.get_secret_value().strip()
+            )
+            and (
+                creds.get("adzuna_app_key", "").strip()
+                or self.settings.adzuna_app_key.get_secret_value().strip()
+            )
+        )
+        if not has_groq or not has_adzuna:
+            raise APIError(
+                status_code=422,
+                code="missing_api_keys",
+                message="Please provide your Groq API key and Adzuna App ID and App Key.",
+            )
+
     async def create_and_start_run(
         self,
         *,
         conversation_id: UUID,
         user: AuthenticatedUser,
-        hiring_request: HiringRequest,
+        hiring_request: HiringRequest | None = None,
+        user_message: str | None = None,
+        chat_options: dict[str, Any] | None = None,
+        user_credentials: dict[str, str] | None = None,
         idempotency_key: str,
         parent_run_id: UUID | None = None,
     ) -> tuple[dict[str, Any], bool]:
@@ -147,6 +184,13 @@ class RunManager:
                 message="Server is shutting down and not accepting new runs.",
                 retryable=True,
             )
+        if hiring_request is None and not (user_message and user_message.strip()):
+            raise APIError(
+                status_code=422,
+                code="invalid_run_input",
+                message="Either 'message' or 'request' is required.",
+            )
+        self._validate_live_credentials(user_credentials)
 
         conv_repo = ConversationRepository(self.pool)
         conv = await conv_repo.get(conversation_id=conversation_id, user_id=user.user_id)
@@ -158,12 +202,17 @@ class RunManager:
             )
 
         run_repo = RunRepository(self.pool)
+        request_payload: dict[str, Any] = (
+            hiring_request.model_dump()
+            if hiring_request is not None
+            else {"message": str(user_message).strip(), "options": dict(chat_options or {})}
+        )
 
         # Idempotent create first so retries of an existing key don't trip active/daily caps
         run, created = await run_repo.create_or_get_idempotent(
             conversation_id=conversation_id,
             user_id=user.user_id,
-            request_payload=hiring_request.model_dump(),
+            request_payload=request_payload,
             idempotency_key=idempotency_key,
             parent_run_id=parent_run_id,
         )
@@ -208,21 +257,29 @@ class RunManager:
 
         # Update conversation title deterministically if default
         if conv.get("title") in {"New conversation", "Talent Search", ""}:
+            derived_title = (
+                deterministic_conversation_title(hiring_request.role, hiring_request.location)
+                if hiring_request is not None
+                else (str(user_message).strip()[:80] or "Talent Search")
+            )
             await conv_repo.update(
                 conversation_id=conversation_id,
                 user_id=user.user_id,
-                title=deterministic_conversation_title(
-                    hiring_request.role, hiring_request.location
-                ),
+                title=derived_title,
             )
 
         # Persist initial user message
+        user_msg_text = (
+            f"{hiring_request.role} — {hiring_request.location}"
+            if hiring_request is not None
+            else str(user_message).strip()
+        )
         await run_repo.append_message(
             conversation_id=conversation_id,
             user_id=user.user_id,
             run_id=UUID(str(run["id"])),
             role="user",
-            parts=[{"type": "text", "text": f"{hiring_request.role} — {hiring_request.location}"}],
+            parts=[{"type": "text", "text": user_msg_text}],
         )
 
         # CAS transition queued -> running and spawn detached background task
@@ -238,6 +295,9 @@ class RunManager:
                 run=started_run,
                 user_id=user.user_id,
                 hiring_request=hiring_request,
+                user_message=user_message,
+                chat_options=chat_options,
+                user_credentials=user_credentials,
                 resume_value=None,
             )
             return started_run, True
@@ -251,6 +311,7 @@ class RunManager:
         user: AuthenticatedUser,
         interrupt_id: UUID,
         value: Any,
+        user_credentials: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Validate, idempotently resolve an interrupt, and launch background continuation."""
         if self._shutting_down:
@@ -339,12 +400,15 @@ class RunManager:
                     message=f"Run is in state {run['status']!r} and cannot be resumed.",
                 )
 
-            hiring_request = HiringRequest.model_validate(run["request"])
+            hiring_request, user_msg, chat_opts = _unpack_run_input(dict(run["request"]))
             resume_payload = {**validated_value, "interrupt_id": str(interrupt_id)}
             self._spawn_task(
                 run=resumed_run,
                 user_id=user.user_id,
                 hiring_request=hiring_request,
+                user_message=user_msg,
+                chat_options=chat_opts,
+                user_credentials=user_credentials,
                 resume_value=resume_payload,
             )
             return {
@@ -400,17 +464,21 @@ class RunManager:
         run_id: UUID,
         user: AuthenticatedUser,
         idempotency_key: str,
+        user_credentials: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], bool]:
         """Start a new run using the original run's HiringRequest, linking parent_run_id."""
         repo = RunRepository(self.pool)
         orig = await repo.get_run(run_id=run_id, user_id=user.user_id)
         if orig is None:
             raise APIError(status_code=404, code="run_not_found", message="Run not found.")
-        req = HiringRequest.model_validate(orig["request"])
+        req, user_msg, chat_opts = _unpack_run_input(dict(orig["request"]))
         return await self.create_and_start_run(
             conversation_id=UUID(str(orig["conversation_id"])),
             user=user,
             hiring_request=req,
+            user_message=user_msg,
+            chat_options=chat_opts,
+            user_credentials=user_credentials,
             idempotency_key=idempotency_key,
             parent_run_id=run_id,
         )
@@ -431,8 +499,11 @@ class RunManager:
         *,
         run: dict[str, Any],
         user_id: UUID,
-        hiring_request: HiringRequest,
+        hiring_request: HiringRequest | None,
         resume_value: Any | None,
+        user_message: str | None = None,
+        chat_options: dict[str, Any] | None = None,
+        user_credentials: dict[str, str] | None = None,
     ) -> None:
         run_key = str(run["id"])
         task = asyncio.create_task(
@@ -441,6 +512,9 @@ class RunManager:
                 conversation_id=UUID(str(run["conversation_id"])),
                 user_id=user_id,
                 hiring_request=hiring_request,
+                user_message=user_message,
+                chat_options=chat_options,
+                user_credentials=user_credentials,
                 resume_value=resume_value,
             ),
             name=f"run-{run_key}",
@@ -454,8 +528,11 @@ class RunManager:
         run_id: UUID,
         conversation_id: UUID,
         user_id: UUID,
-        hiring_request: HiringRequest,
+        hiring_request: HiringRequest | None,
         resume_value: Any | None,
+        user_message: str | None = None,
+        chat_options: dict[str, Any] | None = None,
+        user_credentials: dict[str, str] | None = None,
     ) -> None:
         run_key = str(run_id)
         repo = RunRepository(self.pool)
@@ -495,6 +572,9 @@ class RunManager:
                         user_input=hiring_request,
                         resume=resume_value,
                         emitter=emitter,
+                        user_message=user_message,
+                        chat_options=chat_options,
+                        user_credentials=user_credentials,
                     ):
                         await self._handle_signal(
                             signal=signal,
@@ -631,6 +711,14 @@ class RunManager:
                         {"type": "text", "text": str(signal.brief.get("summary", ""))},
                         {"type": "artifact", "artifact": "brief", "data": signal.brief},
                     ],
+                )
+            elif signal.chat_reply:
+                await repo.append_message(
+                    conversation_id=conversation_id,
+                    user_id=user_id,
+                    run_id=run_id,
+                    role="assistant",
+                    parts=[{"type": "text", "text": signal.chat_reply}],
                 )
             await repo.transition_status(
                 run_id=run_id,

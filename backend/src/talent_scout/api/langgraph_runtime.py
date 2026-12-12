@@ -12,6 +12,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
+from pydantic import SecretStr
 
 from talent_scout.api.event_bus import EventEmitter
 from talent_scout.api.globals import (
@@ -82,57 +83,118 @@ class LangGraphRuntime:
     ) -> None:
         self.settings = settings
         self.shared = shared or SharedResources()
+        self.min_relevant = min_relevant
+        self._injected_adzuna = adzuna_client
+        self._assess_model = assess_model
+        self._plan_model = plan_model
+        self._fetch_model = fetch_model
+        self._extraction_model = extraction_model
+        self._brief_model = brief_model
+        self._fallback_model = fallback_model
         self.checkpointer = (
             checkpointer if checkpointer is not None else build_checkpointer("memory")
         )
 
-        if adzuna_client is not None:
-            self.adzuna_client = adzuna_client
-        else:
-            self.adzuna_client = AdzunaClient(
-                app_id=settings.adzuna_app_id.get_secret_value(),
-                app_key=settings.adzuna_app_key.get_secret_value(),
-                mode=settings.jobs_api_mode,
-                limiter=self.shared.adzuna_limiter,
-                circuit_breaker=self.shared.adzuna_breaker,
-                budget=CallBudget(max_calls=settings.max_api_calls_per_run),
+        self.adzuna_client = adzuna_client or self._build_adzuna_client(settings)
+        self.graph: Any = None
+        if (
+            settings.agent_mode != "live"
+            or settings.groq_api_key.get_secret_value().strip()
+            or any(
+                m is not None
+                for m in (
+                    assess_model,
+                    plan_model,
+                    fetch_model,
+                    extraction_model,
+                    brief_model,
+                    fallback_model,
+                )
             )
+        ):
+            self.graph = self._compile_for_settings(settings, self.adzuna_client)
 
+    def _build_adzuna_client(
+        self,
+        settings: Settings,
+        *,
+        force_live: bool = False,
+    ) -> AdzunaClient:
+        mode = "live" if force_live else settings.jobs_api_mode
+        return AdzunaClient(
+            app_id=settings.adzuna_app_id.get_secret_value(),
+            app_key=settings.adzuna_app_key.get_secret_value(),
+            mode=mode,
+            limiter=self.shared.adzuna_limiter,
+            circuit_breaker=self.shared.adzuna_breaker,
+            budget=CallBudget(max_calls=settings.max_api_calls_per_run),
+        )
+
+    def _compile_for_settings(
+        self,
+        settings: Settings,
+        adzuna_client: AdzunaClient,
+    ) -> Any:
+        has_key = bool(settings.groq_api_key.get_secret_value().strip())
         fast = (
-            assess_model
-            or plan_model
-            or fetch_model
-            or extraction_model
+            self._assess_model
+            or self._plan_model
+            or self._fetch_model
+            or self._extraction_model
             or (
                 build_chat_model("fast", settings=settings)
-                if settings.agent_mode == "live"
+                if settings.agent_mode == "live" and has_key
                 else None
             )
         )
-        strong = brief_model or (
+        strong = self._brief_model or (
             build_chat_model("primary", settings=settings)
-            if settings.agent_mode == "live"
+            if settings.agent_mode == "live" and has_key
             else None
         )
-        fb = fallback_model or (
+        fb = self._fallback_model or (
             build_chat_model("fallback", settings=settings)
-            if settings.agent_mode == "live"
+            if settings.agent_mode == "live" and has_key
             else None
         )
-
-        self.graph = build_graph(
+        return build_graph(
             checkpointer=self.checkpointer,
-            adzuna_client=self.adzuna_client,
-            assess_model=assess_model or fast,
-            plan_model=plan_model or fast,
-            fetch_model=fetch_model or fast,
-            extraction_model=extraction_model or fast,
+            adzuna_client=adzuna_client,
+            assess_model=self._assess_model or fast,
+            plan_model=self._plan_model or fast,
+            fetch_model=self._fetch_model or fast,
+            extraction_model=self._extraction_model or fast,
             brief_model=strong,
             fallback_model=fb,
             approve_plan_enabled=settings.approve_plan,
-            min_relevant=min_relevant,
+            min_relevant=self.min_relevant,
             max_postings_analysed=settings.max_postings_analysed,
         )
+
+    def _resolve_graph(self, user_credentials: dict[str, str] | None) -> Any:
+        creds = user_credentials or {}
+        groq_key = creds.get("groq_api_key", "").strip()
+        app_id = creds.get("adzuna_app_id", "").strip()
+        app_key = creds.get("adzuna_app_key", "").strip()
+
+        if not (groq_key or (app_id and app_key)):
+            if self.graph is not None:
+                return self.graph
+            return self._compile_for_settings(self.settings, self.adzuna_client)
+
+        updates: dict[str, Any] = {}
+        if groq_key:
+            updates["groq_api_key"] = SecretStr(groq_key)
+        if app_id:
+            updates["adzuna_app_id"] = SecretStr(app_id)
+        if app_key:
+            updates["adzuna_app_key"] = SecretStr(app_key)
+        eff_settings = self.settings.model_copy(update=updates)
+        eff_client = self._injected_adzuna or self._build_adzuna_client(
+            eff_settings,
+            force_live=bool(app_id and app_key),
+        )
+        return self._compile_for_settings(eff_settings, eff_client)
 
     async def stream(
         self,
@@ -141,12 +203,17 @@ class LangGraphRuntime:
         user_input: HiringRequest | None,
         resume: Any | None,
         emitter: EventEmitter,
+        user_message: str | None = None,
+        chat_options: dict[str, Any] | None = None,
+        user_credentials: dict[str, str] | None = None,
     ) -> AsyncIterator[RuntimeSignal]:
         started = time.monotonic()
         config: RunnableConfig = {
             "configurable": {"thread_id": run_id},
             "recursion_limit": 40,
         }
+
+        is_chat_entry = bool(user_message and user_message.strip())
 
         if resume is not None:
             int_id = str(
@@ -165,8 +232,14 @@ class LangGraphRuntime:
             graph_input: AgentInput | Command[Any] = Command(resume=clean_resume)
         else:
             await emitter.emit("run.status", {"status": "running"})
-            req = user_input or HiringRequest(role="Data Analyst", location="London")
-            graph_input = {"request": req}
+            if is_chat_entry and user_input is None:
+                graph_input = {
+                    "message": str(user_message).strip(),
+                    "chat_options": dict(chat_options or {}),
+                }
+            else:
+                req = user_input or HiringRequest(role="Data Analyst", location="London")
+                graph_input = {"request": req}
 
         batch_done = 0
         batch_failed = 0
@@ -174,7 +247,8 @@ class LangGraphRuntime:
         interrupted_signal: RuntimeSignal | None = None
         streamed_msg_id: str | None = None
 
-        async for mode, chunk in self.graph.astream(
+        active_graph = self._resolve_graph(user_credentials)
+        async for mode, chunk in active_graph.astream(
             graph_input,
             config=config,
             stream_mode=["updates", "messages", "custom"],
@@ -250,6 +324,10 @@ class LangGraphRuntime:
                 break
 
             for node_name, node_data in chunk.items():
+                data_dict = node_data if isinstance(node_data, dict) else {}
+                if node_name == "general_chat" and not is_chat_entry:
+                    continue
+
                 meta = _NODE_META_MAP.get(
                     node_name, {"label": node_name.replace("_", " ").title(), "index": 0}
                 )
@@ -258,10 +336,60 @@ class LangGraphRuntime:
                     {"node": node_name, "label": meta["label"], "index": meta["index"]},
                 )
 
-                data_dict = node_data if isinstance(node_data, dict) else {}
                 summary_str: str | None = None
 
-                if node_name == "plan_search" and data_dict.get("plan") is not None:
+                if node_name == "general_chat":
+                    chat_tc = data_dict.get("chat_tool_call")
+                    chat_reply_txt = data_dict.get("chat_reply")
+                    if isinstance(chat_tc, dict):
+                        tc_id = str(chat_tc.get("tool_call_id") or f"tc-chat-{run_id[:8]}")
+                        safe_tc_args = redact_secrets(dict(chat_tc.get("args") or {}))
+                        await emitter.emit(
+                            "tool.call.started",
+                            {
+                                "tool_call_id": tc_id,
+                                "name": "start_market_scout",
+                                "label": "Start Market Scout Pipeline",
+                                "args": safe_tc_args,
+                                "node": "general_chat",
+                            },
+                        )
+                        await emitter.emit(
+                            "tool.call.completed",
+                            {
+                                "tool_call_id": tc_id,
+                                "duration_ms": 15.0,
+                                "attempts": 1,
+                                "result_summary": safe_tc_args,
+                            },
+                        )
+                        summary_str = "Launched start_market_scout"
+                    elif isinstance(chat_reply_txt, str) and chat_reply_txt:
+                        if streamed_msg_id is None:
+                            streamed_msg_id = f"msg-{uuid.uuid4().hex[:8]}"
+                            await emitter.emit(
+                                "message.started",
+                                {"message_id": streamed_msg_id, "channel": "assistant"},
+                            )
+                            await emitter.emit(
+                                "message.delta",
+                                {
+                                    "message_id": streamed_msg_id,
+                                    "channel": "assistant",
+                                    "delta": chat_reply_txt,
+                                },
+                            )
+                        await emitter.emit(
+                            "message.completed",
+                            {
+                                "message_id": streamed_msg_id,
+                                "channel": "assistant",
+                                "text": chat_reply_txt,
+                            },
+                        )
+                        summary_str = "Replied in general chat"
+
+                elif node_name == "plan_search" and data_dict.get("plan") is not None:
                     plan_obj = data_dict["plan"]
                     plan_dump = (
                         plan_obj.model_dump() if hasattr(plan_obj, "model_dump") else dict(plan_obj)
@@ -416,12 +544,13 @@ class LangGraphRuntime:
 
         # Fetch final checkpoint state to emit brief, usage, and sanitized postings
         try:
-            snap = await self.graph.aget_state(config)
+            snap = await active_graph.aget_state(config)
         except Exception:
-            snap = await asyncio.to_thread(self.graph.get_state, config)
+            snap = await asyncio.to_thread(active_graph.get_state, config)
 
         final_vals = dict(snap.values) if snap and snap.values else {}
         brief_obj: MarketBrief | None = final_vals.get("brief")
+        chat_reply_final: str | None = final_vals.get("chat_reply")
         stats_final: MarketStats | None = final_vals.get("stats")
         all_postings: list[Posting] = final_vals.get("postings", [])
         relevant_set = set(stats_final.relevant_ids) if stats_final else set()
@@ -461,13 +590,6 @@ class LangGraphRuntime:
                 "artifact.updated",
                 {"artifact": "brief", "version": 1, "data": brief_dump},
             )
-            await emitter.emit(
-                "brief.ready",
-                {
-                    "brief_url": f"/api/runs/{run_id}/brief?format=json",
-                    "summary": summary_txt,
-                },
-            )
 
         run_meta = final_vals.get("run_meta")
         usage_data = {
@@ -475,15 +597,26 @@ class LangGraphRuntime:
             "tokens_out": getattr(run_meta, "tokens_used", 0) if run_meta else 0,
             "api_calls": getattr(run_meta, "api_calls", 0) if run_meta else 0,
         }
-        await emitter.emit("usage", usage_data)
-        elapsed_ms = round((time.monotonic() - started) * 1000, 1)
-        await emitter.emit("run.completed", {"status": "completed", "duration_ms": elapsed_ms})
 
+        # Yield first so RunManager saves postings/brief BEFORE brief.ready hits SSE
         yield RuntimeSignal(
             kind="completed",
             brief=brief_dump,
+            chat_reply=chat_reply_final if brief_dump is None else None,
             stats=stats_final.model_dump() if stats_final else {},
             markdown=markdown,
             postings=sanitized_postings,
             usage=usage_data,
         )
+
+        if brief_obj is not None:
+            await emitter.emit(
+                "brief.ready",
+                {
+                    "brief_url": f"/api/runs/{run_id}/brief?format=json",
+                    "summary": brief_obj.summary,
+                },
+            )
+        await emitter.emit("usage", usage_data)
+        elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+        await emitter.emit("run.completed", {"status": "completed", "duration_ms": elapsed_ms})

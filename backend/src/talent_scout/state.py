@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import operator
-from typing import Annotated, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -45,16 +45,19 @@ class RunMeta(BaseModel):
     tokens_used: int = 0
 
 
-class AgentInput(TypedDict):
+class AgentInput(TypedDict, total=False):
     """Public graph input schema."""
 
     request: HiringRequest
+    message: str
+    chat_options: dict[str, Any]
 
 
 class AgentOutput(TypedDict):
     """Public graph output schema."""
 
     brief: MarketBrief | None
+    chat_reply: NotRequired[str | None]
     warnings: list[str]
     run_meta: RunMeta
 
@@ -63,6 +66,11 @@ class AgentState(TypedDict):
     """Full internal state carried across LangGraph super-steps."""
 
     request: HiringRequest
+    message: NotRequired[str | None]
+    chat_options: NotRequired[dict[str, Any] | None]
+    chat_reply: NotRequired[str | None]
+    chat_tool_call: NotRequired[dict[str, Any] | None]
+    should_run_scout: NotRequired[bool]
     assessment: RequestAssessment | None
     questions: Annotated[list[str], operator.add]
     answers: Annotated[list[str], operator.add]

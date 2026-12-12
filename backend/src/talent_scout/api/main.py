@@ -11,7 +11,7 @@ from uuid import UUID
 import structlog
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from talent_scout.api.auth import AuthenticatedUser, JWTVerifier, get_current_user
 from talent_scout.api.db import DatabaseResources, open_database
@@ -39,6 +39,7 @@ from talent_scout.models.request import HiringRequest
 class ConversationCreateRequest(BaseModel):
     role: str = Field(default="", max_length=200)
     location: str = Field(default="", max_length=200)
+    message: str | None = Field(default=None, max_length=500)
     title: str | None = Field(default=None, max_length=120)
 
 
@@ -48,8 +49,16 @@ class ConversationPatchRequest(BaseModel):
 
 
 class CreateRunRequest(BaseModel):
-    request: HiringRequest
+    request: HiringRequest | None = None
+    message: str | None = Field(default=None, min_length=1, max_length=2000)
+    options: dict[str, Any] | None = None
     idempotency_key: str = Field(..., min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def _ensure_request_or_message(self) -> CreateRunRequest:
+        if self.request is None and not (self.message and self.message.strip()):
+            raise ValueError("Either 'message' or 'request' must be provided.")
+        return self
 
 
 class ResumeRunRequest(BaseModel):
@@ -164,7 +173,16 @@ def create_app(
         allow_origins=cfg.cors_allow_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Last-Event-ID", "X-Request-ID"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Last-Event-ID",
+            "X-Adzuna-App-ID",
+            "X-Adzuna-App-Key",
+            "X-Client-ID",
+            "X-Groq-API-Key",
+            "X-Request-ID",
+        ],
     )
 
     @app.middleware("http")
@@ -224,6 +242,19 @@ def create_app(
         request.app.state.ip_limiter.check(client_ip)
         request.app.state.user_limiter.check(str(user.user_id))
 
+    def _extract_user_credentials(request: Request) -> dict[str, str] | None:
+        groq_key = (request.headers.get("X-Groq-API-Key") or "").strip()
+        app_id = (request.headers.get("X-Adzuna-App-ID") or "").strip()
+        app_key = (request.headers.get("X-Adzuna-App-Key") or "").strip()
+        creds: dict[str, str] = {}
+        if groq_key:
+            creds["groq_api_key"] = groq_key
+        if app_id:
+            creds["adzuna_app_id"] = app_id
+        if app_key:
+            creds["adzuna_app_key"] = app_key
+        return creds or None
+
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
@@ -254,7 +285,12 @@ def create_app(
                 message="Database ping returned non-ok.",
                 retryable=True,
             )
-        return {"status": "ready", "database": "ok", "agent_mode": cfg.agent_mode}
+        return {
+            "status": "ready",
+            "database": "ok",
+            "agent_mode": cfg.agent_mode,
+            "allow_client_keys": cfg.allow_client_keys,
+        }
 
     @app.get("/api/me")
     async def get_me(
@@ -284,7 +320,11 @@ def create_app(
         title = (
             body.title.strip()
             if body.title and body.title.strip()
-            else deterministic_conversation_title(body.role, body.location)
+            else (
+                body.message.strip()[:80]
+                if body.message and body.message.strip()
+                else deterministic_conversation_title(body.role, body.location)
+            )
         )
         return await repo.create(user_id=user.user_id, title=title)
 
@@ -384,6 +424,9 @@ def create_app(
             conversation_id=conversation_id,
             user=user,
             hiring_request=body.request,
+            user_message=body.message,
+            chat_options=body.options,
+            user_credentials=_extract_user_credentials(request),
             idempotency_key=body.idempotency_key,
         )
         rid = str(run["id"])
@@ -432,6 +475,7 @@ def create_app(
             user=user,
             interrupt_id=body.interrupt_id,
             value=body.value,
+            user_credentials=_extract_user_credentials(request),
         )
 
     @app.post("/api/runs/{run_id}/cancel")
@@ -457,6 +501,7 @@ def create_app(
             run_id=run_id,
             user=user,
             idempotency_key=body.idempotency_key,
+            user_credentials=_extract_user_credentials(request),
         )
         rid = str(run["id"])
         return {

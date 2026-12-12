@@ -23,7 +23,7 @@ run:
 	uv run talent-scout
 
 api:
-	uv run uvicorn talent_scout.api.main:create_app --factory --host 0.0.0.0 --port 8000 --timeout-keep-alive 75
+	uv run uvicorn talent_scout.api.main:create_app --factory --host 0.0.0.0 --port 8000 --loop asyncio:SelectorEventLoop --timeout-keep-alive 75
 
 migrate:
 	uv run python scripts/apply_migrations.py

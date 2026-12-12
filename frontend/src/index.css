@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+/* Grok Design System tokens adapted from design.md (light monochrome mode) */
+:root {
+  --border: 0 0% 89.8%;
+  --surface-l1: 0 0% 97%;
+  --bg-warning: hsl(47 100% 45% / 0.08);
+  --fg-incognito: 245 47% 51%;
+  --fg-invert: 0 0% 99%;
+  --primary-foreground: 0 0% 98%;
+  --surface-l1-hover: 0 0% 95%;
+  --fg-positive: 180 98% 23%;
+  --fg-danger: 355 63% 44%;
+  --background-secondary: oklch(99.33% 0.0009 106.42);
+  --fg-success: 136 100% 29%;
+  --font-size-label: 15px;
+  --background-color: 0 0% 97%;
+  --border-incognito-muted: 243 89% 91%;
+  --font-size-ui: 15px;
+  --accent: 0 0% 96.1%;
+  --surface-invert: 0 0% 2%;
+  --secondary-foreground: 0 0% 9%;
+  --text-swap-blur: 1.5px;
+  --background: oklch(97.72% 0 none);
+  --border-l3: oklch(11.57% 0 none / 0.15);
+  --surface-l3: 0 0% 91%;
+  --surface-inset: 0 0% 97%;
+  --text-sm: 14px;
+  --font-size-meta: 13px;
+  --surface-incognito-elevated: 243 100% 96%;
+  --bg-electric-blue: hsl(222 100% 55% / 10%);
+  --fg-tertiary: 0 0% 52%;
+  --fg-quaternary: 0 0% 62%;
+  --text-swap-dur: 0.15s;
+  --primary: 0 0% 2%;
+  --surface-incognito: 243 100% 96%;
+  --surface-l2-active: 0 0% 91%;
+  --font-size-chrome: 14px;
+  --border-l2: oklch(11.57% 0 none / 0.1);
+  --accent-foreground: 0 0% 9%;
+  --surface-l2: 0 0% 95%;
+  --fg-warning: 45 100% 29%;
+  --surface-l4-hover: 0 0% 78%;
+  --fg-link: 227 56% 50%;
+  --radius: 0.5rem;
+  --fg-electric-blue: 222 100% 55%;
+  --text-heading-2: 22px;
+  --border-l1: oklch(11.57% 0 none / 0.06);
+  --surface-l4: 0 0% 87%;
+  --border-incognito-hover: 245 60% 65%;
+  --surface-banner: 127 31% 36%;
+  --fg-secondary: 0 0% 39%;
+  --surface-elevated: 0 0% 99%;
+  --text-heading-6: 16px;
+  --text-swap-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --text-heading-3: 19px;
+  --font-size-title: 16px;
+  --text-heading-5: 17px;
+  --text-swap-translate-y: 3px;
+  --border-incognito: 245 74% 74%;
+  --fg-primary: 0 0% 2%;
+  --fg-orange: 28 100% 49%;
+  --text-heading-4: 18px;
+  --text-xs: 13px;
+
+  /* Inspo semantic aliases */
+  --color-paper: hsl(var(--surface-elevated));
+  --color-ink: hsl(var(--fg-primary));
+  --color-muted: hsl(var(--fg-tertiary));
+  --color-bg: var(--color-paper);
+  --color-fg: var(--color-ink);
+  --color-fg-muted: var(--color-muted);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: hsl(var(--fg-invert));
+  color: hsl(var(--fg-primary));
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: var(--font-size-ui);
+  line-height: 1.5;
+  letter-spacing: -0.1px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.rule-hairline {
+  border-color: var(--border-l2);
+}
+
+.rule-subtle {
+  border-color: var(--border-l1);
+}
+
+.rule-strong {
+  border-color: var(--border-l3);
+}
+
+@keyframes textSwapIn {
+  from {
+    opacity: 0;
+    filter: blur(var(--text-swap-blur));
+    transform: translateY(var(--text-swap-translate-y));
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.animate-text-swap {
+  animation: textSwapIn var(--text-swap-dur) var(--text-swap-ease) both;
+}
+
+/* Clean custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--surface-l4));
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--surface-l4-hover));
+}

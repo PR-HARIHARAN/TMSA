@@ -14,8 +14,11 @@ from jwt import PyJWKClient
 
 from talent_scout.api.errors import APIError
 from talent_scout.config import Settings
+from talent_scout.logging import get_logger
 
 _BEARER = HTTPBearer(auto_error=False)
+_LOGGER = get_logger("talent_scout.api.auth")
+DEFAULT_WORKSPACE_USER_ID = UUID("00000000-0000-4000-8000-000000000001")
 
 
 @dataclass(frozen=True)
@@ -75,16 +78,32 @@ class JWTVerifier:
         except APIError:
             raise
         except jwt.ExpiredSignatureError as exc:
+            _LOGGER.warning("jwt_expired", mode=self.mode, error=str(exc))
             raise APIError(
                 status_code=401,
                 code="token_expired",
                 message="Authentication token has expired.",
             ) from exc
         except jwt.PyJWTError as exc:
+            try:
+                hdr = jwt.get_unverified_header(token)
+                alg = hdr.get("alg")
+                kid = hdr.get("kid")
+            except jwt.PyJWTError:
+                alg = None
+                kid = None
+            _LOGGER.warning(
+                "jwt_verification_failed",
+                mode=self.mode,
+                error_type=type(exc).__name__,
+                error=str(exc),
+                token_alg=alg,
+                token_kid=kid,
+            )
             raise APIError(
                 status_code=401,
                 code="invalid_token",
-                message="Invalid authentication token.",
+                message=f"Invalid authentication token ({type(exc).__name__}).",
             ) from exc
 
         sub = claims.get("sub")
@@ -111,11 +130,43 @@ class JWTVerifier:
         return await asyncio.to_thread(self.verify_token_sync, token)
 
 
+def _resolve_anonymous_workspace_user(request: Request) -> AuthenticatedUser:
+    raw_client_id = (request.headers.get("X-Client-ID") or "").strip()
+    user_id = DEFAULT_WORKSPACE_USER_ID
+    if raw_client_id:
+        try:
+            user_id = UUID(raw_client_id)
+        except ValueError:
+            user_id = DEFAULT_WORKSPACE_USER_ID
+    return AuthenticatedUser(
+        user_id=user_id,
+        is_anonymous=False,
+        role="local",
+        daily_run_limit=100,
+    )
+
+
 async def get_current_user(
     request: Request,
     creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_BEARER)] = None,
 ) -> AuthenticatedUser:
-    """FastAPI dependency enforcing valid Supabase bearer auth."""
+    """Resolve user from bearer JWT when require_auth=True, else open workspace / X-Client-ID."""
+    cfg = getattr(request.app.state, "settings", None)
+    require_auth = bool(getattr(cfg, "require_auth", False))
+
+    if not require_auth:
+        if creds is not None and creds.credentials.strip():
+            try:
+                verifier: JWTVerifier = request.app.state.jwt_verifier
+                user = await verifier.verify_token(creds.credentials.strip())
+                request.state.user_id = str(user.user_id)
+                return user
+            except APIError:
+                pass
+        user = _resolve_anonymous_workspace_user(request)
+        request.state.user_id = str(user.user_id)
+        return user
+
     if creds is None or not creds.credentials.strip():
         raise APIError(
             status_code=401,
@@ -123,7 +174,7 @@ async def get_current_user(
             message="Authorization bearer token is required.",
         )
 
-    verifier: JWTVerifier = request.app.state.jwt_verifier
+    verifier = request.app.state.jwt_verifier
     user = await verifier.verify_token(creds.credentials.strip())
     request.state.user_id = str(user.user_id)
     return user

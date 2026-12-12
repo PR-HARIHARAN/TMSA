@@ -12,6 +12,10 @@ from typing import Any
 import httpx
 import jwt
 import pytest
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import Runnable
 from pydantic import SecretStr
 
 from talent_scout.api.event_bus import EventEmitter, InProcessEventBus
@@ -31,6 +35,8 @@ def _settings() -> Settings:
         groq_api_key=SecretStr("gsk_super_secret_value"),
         adzuna_app_id=SecretStr("adzuna_secret_id"),
         adzuna_app_key=SecretStr("adzuna_secret_key"),
+        agent_mode="simulated",
+        jobs_api_mode="replay",
         supabase_jwt_mode="hs256",
         supabase_jwt_secret=SecretStr("test-secret-key-at-least-32-bytes-long"),
     )
@@ -420,4 +426,171 @@ async def test_http_end_to_end_with_langgraph_runtime_brief_postings_and_tools()
         )
         assert postings_res.status_code == 200
         assert len(postings_res.json()["items"]) == 9
+    await app.state.run_manager.shutdown(grace_seconds=1.0)
+
+
+class _StubChatRouterLLM(BaseChatModel):
+    mode: str = "reply"
+
+    @property
+    def _llm_type(self) -> str:
+        return "stub-chat-router"
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> Runnable[Any, Any]:
+        mode = self.mode
+
+        class _Bound(Runnable[Any, Any]):
+            def invoke(self, input: Any, config: Any = None, **kw: Any) -> AIMessage:
+                if mode == "tool":
+                    return AIMessage(
+                        content="",
+                        tool_calls=[
+                            {
+                                "id": "tc-stub-1",
+                                "name": "start_market_scout",
+                                "args": {"role": "Data Analyst", "location": "London"},
+                            }
+                        ],
+                    )
+                return AIMessage(content="Hello! Ask me anything or tell me a role and city.")
+
+        return _Bound()
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="ok"))])
+
+
+@pytest.mark.asyncio
+async def test_general_chat_handles_direct_reply_and_tool_call_launch() -> None:
+    cfg = _settings()
+
+    # 1. Direct general chat reply (no pipeline tool call)
+    bus1 = InProcessEventBus()
+    rid1 = str(uuid.uuid4())
+    q1 = bus1.subscribe(rid1)
+    rt_reply = LangGraphRuntime(
+        settings=cfg,
+        adzuna_client=AdzunaClient(mode="replay"),
+        assess_model=_StubChatRouterLLM(mode="reply"),
+        min_relevant=5,
+    )
+    sigs1 = [
+        s
+        async for s in rt_reply.stream(
+            run_id=rid1,
+            user_input=None,
+            user_message="Hi, what can you do?",
+            resume=None,
+            emitter=EventEmitter(run_id=rid1, bus=bus1),
+        )
+    ]
+    assert sigs1[-1].kind == "completed"
+    assert sigs1[-1].brief is None
+    assert sigs1[-1].chat_reply is not None
+    evs1 = []
+    while not q1.empty():
+        evs1.append(q1.get_nowait())
+    assert any(e.type == "message.completed" for e in evs1)
+    assert not any(e.type == "brief.ready" for e in evs1)
+
+    # 2. Tool call launch (`start_market_scout` -> full graph brief)
+    bus2 = InProcessEventBus()
+    rid2 = str(uuid.uuid4())
+    q2 = bus2.subscribe(rid2)
+    rt_tool = LangGraphRuntime(
+        settings=cfg,
+        adzuna_client=AdzunaClient(mode="replay"),
+        assess_model=_StubChatRouterLLM(mode="tool"),
+        min_relevant=5,
+    )
+    sigs2 = [
+        s
+        async for s in rt_tool.stream(
+            run_id=rid2,
+            user_input=None,
+            user_message="Scout Data Analyst roles in London",
+            resume=None,
+            emitter=EventEmitter(run_id=rid2, bus=bus2),
+        )
+    ]
+    assert sigs2[-1].kind == "completed"
+    assert sigs2[-1].brief is not None
+    evs2 = []
+    while not q2.empty():
+        evs2.append(q2.get_nowait())
+    assert any(e.type == "tool.call.started" and e.data.name == "start_market_scout" for e in evs2)
+    assert any(e.type == "brief.ready" for e in evs2)
+
+
+@pytest.mark.asyncio
+async def test_byok_mode_boots_without_server_keys_and_never_persists_user_keys() -> None:
+    cfg = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        allow_client_keys=True,
+        require_auth=False,
+        agent_mode="live",
+        jobs_api_mode="replay",
+    )
+    pool = _B4FakePool()
+    db = _B4FakeDB(pool)
+    rt = LangGraphRuntime(
+        settings=cfg,
+        adzuna_client=AdzunaClient(mode="replay"),
+        assess_model=_StubChatRouterLLM(mode="tool"),
+        min_relevant=5,
+    )
+    app = create_app(
+        cfg,
+        db_resources=db,  # type: ignore[arg-type]
+        runtime=rt,
+        connect_db=False,
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        ready = await client.get("/readyz")
+        assert ready.status_code == 200
+        assert ready.json()["allow_client_keys"] is True
+
+        cid = (
+            await client.post("/api/conversations", json={"message": "Data Analyst in London"})
+        ).json()["id"]
+
+        missing = await client.post(
+            f"/api/conversations/{cid}/runs",
+            json={"message": "Data Analyst in London", "idempotency_key": "byok-missing"},
+        )
+        assert missing.status_code == 422
+        assert missing.json()["error"]["code"] == "missing_api_keys"
+
+        ok = await client.post(
+            f"/api/conversations/{cid}/runs",
+            json={"message": "Data Analyst in London", "idempotency_key": "byok-ok"},
+            headers={
+                "X-Groq-API-Key": "gsk_client_secret_999",
+                "X-Adzuna-App-ID": "client_adzuna_id_888",
+                "X-Adzuna-App-Key": "client_adzuna_key_777",
+            },
+        )
+        assert ok.status_code == 202
+        run_id = ok.json()["run_id"]
+        for _ in range(50):
+            snap = (await client.get(f"/api/runs/{run_id}")).json()
+            if snap["status"] == "completed":
+                break
+            await asyncio.sleep(0.02)
+
+        dumped = json.dumps(
+            {"runs": pool.runs, "events": pool.events, "briefs": pool.briefs},
+            default=str,
+        )
+        assert "gsk_client_secret_999" not in dumped
+        assert "client_adzuna_id_888" not in dumped
+        assert "client_adzuna_key_777" not in dumped
     await app.state.run_manager.shutdown(grace_seconds=1.0)
