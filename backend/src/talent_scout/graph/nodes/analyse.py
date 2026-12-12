@@ -13,7 +13,7 @@ from langgraph.types import Send
 from talent_scout.analysis.relevance import score_title_relevance
 from talent_scout.analysis.skills import extract_skills_deterministic
 from talent_scout.analysis.stats import compute_market_stats
-from talent_scout.llm.factory import invoke_with_model_fallback
+from talent_scout.llm.factory import invoke_structured_with_fallback
 from talent_scout.llm.prompts.extraction import build_extraction_messages
 from talent_scout.models.analysis import (
     BatchAnalysis,
@@ -140,17 +140,11 @@ def _invoke_chunk(
         postings=chunk,
     )
 
-    def _call(model: BaseChatModel) -> list[PostingExtraction]:
-        structured = model.with_structured_output(BatchExtractionResult)
-        raw_result = structured.invoke(messages)
-        parsed = (
-            raw_result
-            if isinstance(raw_result, BatchExtractionResult)
-            else BatchExtractionResult.model_validate(raw_result)
-        )
-        return parsed.extractions
-
-    return invoke_with_model_fallback((extraction_model, fallback_model), _call)
+    return invoke_structured_with_fallback(
+        (extraction_model, fallback_model),
+        BatchExtractionResult,
+        messages,
+    ).extractions
 
 
 def make_analyse_batch_node(

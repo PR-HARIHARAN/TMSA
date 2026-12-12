@@ -5,18 +5,22 @@ from __future__ import annotations
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import Runnable
 from langchain_groq import ChatGroq
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 
 from talent_scout.llm.factory import (
     _expand_candidates,
+    invoke_structured_with_fallback,
     invoke_with_model_fallback,
     is_output_limit_error,
     is_rate_limit_error,
+    is_tool_validation_error,
     parse_retry_after_seconds,
 )
+from talent_scout.models.analysis import BatchExtractionResult, PostingExtraction
 
 
 class _DummyModel(BaseChatModel):
@@ -82,3 +86,45 @@ def test_expand_candidates_adds_groq_rotation_models_without_duplicates() -> Non
     assert has_groq is True
     names = [getattr(m, "model_name", "") for m in expanded]
     assert names == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+
+
+def test_posting_extraction_coerces_null_skills_and_tool_validation_fallback() -> None:
+    coerced = PostingExtraction.model_validate(
+        {"posting_id": "p-1", "relevant": True, "skills": None}
+    )
+    assert coerced.skills == []
+
+    err = RuntimeError(
+        "Tool call validation failed: parameters for tool BatchExtractionResult "
+        "did not match schema: errors: [`/extractions/3/skills`: expected array, but got null]"
+    )
+    assert is_tool_validation_error(err) is True
+
+    class _FakeGroq(ChatGroq):
+        calls: list[str] = Field(default_factory=list)
+
+        def with_structured_output(  # type: ignore[override]
+            self, schema: Any, **kwargs: Any
+        ) -> Runnable[Any, Any]:
+            method = str(kwargs.get("method", "function_calling"))
+            calls_ref = self.calls
+
+            class _Runner(Runnable[Any, Any]):
+                def invoke(self, input: Any, config: Any = None, **kw: Any) -> Any:
+                    calls_ref.append(method)
+                    if method == "function_calling":
+                        raise err
+                    return BatchExtractionResult.model_validate(
+                        {"extractions": [{"posting_id": "p-1", "relevant": True, "skills": None}]}
+                    )
+
+            return _Runner()
+
+    fake = _FakeGroq(model="openai/gpt-oss-20b", api_key=SecretStr("gsk_test_key"))
+    res = invoke_structured_with_fallback(
+        (fake,),
+        BatchExtractionResult,
+        [HumanMessage(content="extract")],
+    )
+    assert fake.calls == ["function_calling", "json_mode"]
+    assert res.extractions[0].skills == []

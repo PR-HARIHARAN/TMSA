@@ -8,7 +8,7 @@ from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
-from talent_scout.llm.factory import invoke_with_model_fallback
+from talent_scout.llm.factory import invoke_structured_with_fallback
 from talent_scout.llm.prompts.assess import build_assess_messages
 from talent_scout.models.request import HiringRequest, RequestAssessment
 from talent_scout.state import AgentState
@@ -125,16 +125,10 @@ def make_assess_request_node(
                 clarify_rounds=clarify_rounds,
             )
             with contextlib.suppress(Exception):
-                assessment = invoke_with_model_fallback(
+                assessment = invoke_structured_with_fallback(
                     (assess_model, fallback_model),
-                    lambda m: (
-                        raw
-                        if isinstance(
-                            (raw := m.with_structured_output(RequestAssessment).invoke(messages)),
-                            RequestAssessment,
-                        )
-                        else RequestAssessment.model_validate(raw)
-                    ),
+                    RequestAssessment,
+                    messages,
                 )
 
         if not assessment.is_clear and clarify_rounds >= 2:

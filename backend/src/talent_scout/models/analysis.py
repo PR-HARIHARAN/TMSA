@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from pydantic import BaseModel, Field, field_validator
 
 
 class PostingExtraction(BaseModel):
@@ -13,6 +15,17 @@ class PostingExtraction(BaseModel):
     seniority: str | None = None
     skills: list[str] = Field(default_factory=list)
     irrelevance_reason: str | None = None
+
+    @field_validator("skills", mode="before")
+    @classmethod
+    def _coerce_null_skills(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            return [value.strip()] if value.strip() else []
+        if isinstance(value, list):
+            return [str(item).strip() for item in value if item is not None and str(item).strip()]
+        return []
 
 
 class BatchExtractionResult(BaseModel):

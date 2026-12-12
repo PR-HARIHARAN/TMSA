@@ -7,7 +7,7 @@ from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
-from talent_scout.llm.factory import invoke_with_model_fallback
+from talent_scout.llm.factory import invoke_structured_with_fallback
 from talent_scout.llm.prompts.plan import (
     SUPPORTED_ADZUNA_COUNTRIES,
     SearchPlanDraft,
@@ -117,16 +117,10 @@ def make_plan_search_node(
 
         messages = build_plan_messages(req)
         try:
-            draft = invoke_with_model_fallback(
+            draft = invoke_structured_with_fallback(
                 (plan_model, fallback_model),
-                lambda m: (
-                    raw
-                    if isinstance(
-                        (raw := m.with_structured_output(SearchPlanDraft).invoke(messages)),
-                        SearchPlanDraft,
-                    )
-                    else SearchPlanDraft.model_validate(raw)
-                ),
+                SearchPlanDraft,
+                messages,
             )
             country = (
                 draft.country.lower()
