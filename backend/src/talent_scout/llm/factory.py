@@ -90,7 +90,7 @@ def is_output_limit_error(exc: Exception) -> bool:
 
 
 def is_tool_validation_error(exc: Exception) -> bool:
-    """Return True when Groq rejected tool-call parameters against the JSON schema."""
+    """Return True when Groq rejected tool-call output or failed to invoke a required tool."""
     msg = str(exc).lower()
     return any(
         m in msg
@@ -99,6 +99,30 @@ def is_tool_validation_error(exc: Exception) -> bool:
             "tool_use_failed",
             "did not match schema",
             "failed_generation",
+            "tool choice is required",
+            "did not call a tool",
+        )
+    )
+
+
+def is_transient_error(exc: Exception) -> bool:
+    """Return True for transient upstream 5xx, timeout, or connection errors."""
+    msg = str(exc).lower()
+    return any(
+        m in msg
+        for m in (
+            "500",
+            "502",
+            "503",
+            "504",
+            "internal server error",
+            "bad gateway",
+            "service unavailable",
+            "gateway timeout",
+            "timeout",
+            "timed out",
+            "connection error",
+            "overloaded",
         )
     )
 
@@ -223,6 +247,10 @@ def invoke_with_model_fallback[T](
                     )
                     continue
 
+                if is_transient_error(exc):
+                    cycle_rate_limited = True
+                    longest_wait = max(longest_wait, min(1.5, max_sleep_seconds))
+
                 _safe_log(
                     "warning",
                     "llm_invocation_failed_trying_next",
@@ -261,21 +289,42 @@ def invoke_structured_with_fallback[S: BaseModel](
                 raise
             _safe_log(
                 "warning",
-                "groq_tool_validation_retrying_json_mode",
+                "groq_tool_validation_retrying_structured",
                 model=getattr(model, "model_name", "ChatGroq"),
                 schema=schema.__name__,
+                error=str(exc)[:200],
             )
-            json_msgs = [
-                SystemMessage(
-                    content=(
-                        f"Return ONLY valid JSON matching the {schema.__name__} schema. "
-                        "Use [] for empty arrays, never null."
-                    )
-                ),
-                *messages,
-            ]
-            raw_json = model.with_structured_output(schema, method="json_mode").invoke(json_msgs)
-            return raw_json if isinstance(raw_json, schema) else schema.model_validate(raw_json)
+            try:
+                raw_schema = model.with_structured_output(schema, method="json_schema").invoke(
+                    list(messages)
+                )
+                return (
+                    raw_schema
+                    if isinstance(raw_schema, schema)
+                    else schema.model_validate(raw_schema)
+                )
+            except Exception as schema_exc:
+                if is_rate_limit_error(schema_exc):
+                    raise
+                from langchain_core.output_parsers import PydanticOutputParser
+
+                format_instructions = PydanticOutputParser(
+                    pydantic_object=schema
+                ).get_format_instructions()
+                json_msgs = [
+                    SystemMessage(
+                        content=(
+                            f"Return ONLY valid JSON matching the {schema.__name__} schema. "
+                            "Use [] for empty arrays, never null.\n\n"
+                            f"{format_instructions}"
+                        )
+                    ),
+                    *messages,
+                ]
+                raw_json = model.with_structured_output(schema, method="json_mode").invoke(
+                    json_msgs
+                )
+                return raw_json if isinstance(raw_json, schema) else schema.model_validate(raw_json)
 
     return invoke_with_model_fallback(
         models,

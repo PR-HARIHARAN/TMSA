@@ -48,40 +48,71 @@ def _run_tool_loop(
     warnings: list[str] = []
     calls_made = 0
 
-    while calls_made < max_calls:
-        ai_msg = invoke_with_model_fallback(
-            (chat_model,),
-            lambda m: m.bind_tools([search_tool]).invoke(messages),
-        )
-        messages.append(ai_msg)
-        tool_calls = getattr(ai_msg, "tool_calls", None) or []
-        if not tool_calls:
-            break
-
-        for tc in tool_calls:
-            if calls_made >= max_calls:
-                warnings.append(f"Reached max tool calls per fetch round ({max_calls}).")
+    loop_failed = False
+    try:
+        while calls_made < max_calls:
+            ai_msg = invoke_with_model_fallback(
+                (chat_model,),
+                lambda m: m.bind_tools([search_tool]).invoke(messages),
+            )
+            messages.append(ai_msg)
+            tool_calls = getattr(ai_msg, "tool_calls", None) or []
+            if not tool_calls:
                 break
-            calls_made += 1
-            args = tc.get("args", {})
-            tool_msg = search_tool.invoke(tc)
-            if isinstance(tool_msg, ToolMessage):
-                messages.append(tool_msg)
-                artifact = tool_msg.artifact
-                if isinstance(artifact, dict):
-                    collected.extend(artifact.get("postings", []))
-                    event = artifact.get("event")
-                    if isinstance(event, FetchEvent):
-                        events.append(event)
-            else:
-                # Fallback if tool returned raw tuple
-                messages.append(
-                    ToolMessage(
-                        content=str(tool_msg),
-                        tool_call_id=tc.get("id", f"call-{calls_made}"),
+
+            for tc in tool_calls:
+                if calls_made >= max_calls:
+                    warnings.append(f"Reached max tool calls per fetch round ({max_calls}).")
+                    break
+                calls_made += 1
+                args = tc.get("args", {})
+                try:
+                    tool_msg = search_tool.invoke(tc)
+                except AdzunaAuthError:
+                    raise
+                except Exception as exc:
+                    warnings.append(f"search_jobs tool call failed: {exc}")
+                    messages.append(
+                        ToolMessage(
+                            content=f"Tool call error: {exc}. Use valid arguments.",
+                            tool_call_id=tc.get("id", f"call-{calls_made}"),
+                        )
                     )
-                )
-            _ = args  # explicit local
+                    continue
+
+                if isinstance(tool_msg, ToolMessage):
+                    messages.append(tool_msg)
+                    artifact = tool_msg.artifact
+                    if isinstance(artifact, dict):
+                        collected.extend(artifact.get("postings", []))
+                        event = artifact.get("event")
+                        if isinstance(event, FetchEvent):
+                            events.append(event)
+                else:
+                    # Fallback if tool returned raw tuple
+                    messages.append(
+                        ToolMessage(
+                            content=str(tool_msg),
+                            tool_call_id=tc.get("id", f"call-{calls_made}"),
+                        )
+                    )
+                _ = args  # explicit local
+    except AdzunaAuthError:
+        raise
+    except Exception as exc:
+        loop_failed = True
+        warnings.append(f"LLM fetch loop degraded ({exc}); falling back to deterministic search.")
+
+    if (loop_failed or calls_made == 0) and len(collected) < plan.target_count:
+        remaining = max(1, max_calls - calls_made)
+        det_postings, det_events, det_warnings = _run_deterministic_fetch(
+            search_tool=search_tool,
+            plan=plan,
+            max_calls=remaining,
+        )
+        collected.extend(det_postings)
+        events.extend(det_events)
+        warnings.extend(det_warnings)
 
     return collected, events, warnings
 

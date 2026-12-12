@@ -189,7 +189,7 @@ def make_analyse_batch_node(
                     "batch_results": [
                         BatchAnalysis(
                             batch_index=idx,
-                            extractions=[],
+                            extractions=all_extractions,
                             failed=True,
                             error=str(exc),
                         )

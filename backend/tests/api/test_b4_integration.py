@@ -36,6 +36,7 @@ def _settings() -> Settings:
         adzuna_app_id=SecretStr("adzuna_secret_id"),
         adzuna_app_key=SecretStr("adzuna_secret_key"),
         agent_mode="simulated",
+        approve_plan=False,
         jobs_api_mode="replay",
         supabase_jwt_mode="hs256",
         supabase_jwt_secret=SecretStr("test-secret-key-at-least-32-bytes-long"),
@@ -594,3 +595,45 @@ async def test_byok_mode_boots_without_server_keys_and_never_persists_user_keys(
         assert "client_adzuna_id_888" not in dumped
         assert "client_adzuna_key_777" not in dumped
     await app.state.run_manager.shutdown(grace_seconds=1.0)
+
+
+@pytest.mark.asyncio
+async def test_approve_plan_default_true_pauses_and_resumes() -> None:
+    cfg = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        groq_api_key=SecretStr("gsk_test"),
+        adzuna_app_id=SecretStr("adzuna_id"),
+        adzuna_app_key=SecretStr("adzuna_key"),
+        agent_mode="simulated",
+        jobs_api_mode="replay",
+    )
+    assert cfg.approve_plan is True
+
+    rt = LangGraphRuntime(settings=cfg, adzuna_client=AdzunaClient(mode="replay"), min_relevant=5)
+    bus = InProcessEventBus()
+    rid = str(uuid.uuid4())
+    emitter = EventEmitter(run_id=rid, bus=bus)
+
+    first_signals = [
+        s
+        async for s in rt.stream(
+            run_id=rid,
+            user_input=HiringRequest(role="Data Analyst", location="London"),
+            resume=None,
+            emitter=emitter,
+        )
+    ]
+    assert first_signals[-1].kind == "interrupt"
+    assert first_signals[-1].interrupt_kind == "approve_plan"
+
+    resumed_signals = [
+        s
+        async for s in rt.stream(
+            run_id=rid,
+            user_input=None,
+            resume={"approved": True},
+            emitter=emitter,
+        )
+    ]
+    assert resumed_signals[-1].kind == "completed"
+    assert resumed_signals[-1].brief is not None

@@ -43,7 +43,7 @@ class Settings(BaseSettings):
 
     # Agent controls & budgets
     agent_mode: Literal["simulated", "live"] = "live"
-    approve_plan: bool = False
+    approve_plan: bool = True
     max_postings_analysed: int = Field(default=400, ge=1, le=2000)
     max_api_calls_per_run: int = Field(default=10, ge=1, le=100)
     run_timeout_seconds: int = Field(default=120, ge=10, le=600)
