@@ -1,12 +1,16 @@
 services:
   - type: web
     name: talent-scout-api
-    runtime: docker
+    runtime: python
+    plan: free
     rootDir: backend
-    dockerfilePath: ./Dockerfile
+    buildCommand: pip install uv && uv sync --locked --no-dev --no-editable
+    startCommand: uv run --no-dev uvicorn talent_scout.api.main:create_app --factory --host 0.0.0.0 --port $PORT --timeout-keep-alive 75
     healthCheckPath: /healthz
     autoDeploy: true
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.11"
       - key: REQUIRE_AUTH
         value: "false"
       - key: ALLOW_CLIENT_KEYS
