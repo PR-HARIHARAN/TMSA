@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiKeysModal } from '../components/ApiKeysModal'
 import { BriefReport } from '../components/BriefReport'
 import { InterruptCard } from '../components/InterruptCard'
+import { MarkdownText } from '../components/MarkdownText'
 import { SearchComposer } from '../components/SearchComposer'
 import { getApiCredentials } from '../lib/credentials'
 import type { MarketBrief, MarketStats } from '../types/api'
@@ -204,5 +205,17 @@ describe('BriefReport and InterruptCard', () => {
       adzunaAppId: 'adzuna_user_id',
       adzunaAppKey: 'adzuna_user_secret',
     })
+  })
+
+  it('renders Markdown headings, bold text, and lists safely in chat responses', () => {
+    render(
+      <MarkdownText
+        content={'### How salary stats work\n\n1. **Median** — middle value\n* Clean outliers'}
+      />,
+    )
+
+    expect(screen.getByRole('heading', { level: 3, name: 'How salary stats work' })).toBeInTheDocument()
+    expect(screen.getByText('Median').tagName).toBe('STRONG')
+    expect(screen.getByText('Clean outliers').closest('li')).toBeInTheDocument()
   })
 })

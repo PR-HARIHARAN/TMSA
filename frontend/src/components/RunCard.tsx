@@ -4,6 +4,7 @@ import type { ChatRunPayload, HiringRequest, RunInputPayload, ToolMetadata } fro
 import { ActivityTimeline } from './ActivityTimeline'
 import { BriefReport } from './BriefReport'
 import { InterruptCard } from './InterruptCard'
+import { MarkdownText } from './MarkdownText'
 import { RunStatusPill } from './StatusPill'
 
 interface RunCardProps {
@@ -155,7 +156,7 @@ export function RunCard({
 
         {run.assistantText && (
           <div className="animate-text-swap rounded-xl border rule-subtle bg-[hsl(var(--surface-elevated))] px-4 py-3 text-[15px] leading-relaxed text-[hsl(var(--fg-primary))]">
-            <p className="whitespace-pre-wrap">{run.assistantText}</p>
+            <MarkdownText content={run.assistantText} />
             {run.isStreamingText && (
               <span
                 className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-[hsl(var(--fg-primary))]"
