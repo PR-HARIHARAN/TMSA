@@ -16,6 +16,11 @@ from talent_scout.state import AgentState
 AMBIGUOUS_ROLES: frozenset[str] = frozenset(
     {
         "engineer",
+        "senior engineer",
+        "junior engineer",
+        "lead engineer",
+        "staff engineer",
+        "principal engineer",
         "developer",
         "programmer",
         "manager",
@@ -46,6 +51,60 @@ BROAD_LOCATIONS: frozenset[str] = frozenset(
         "australia",
     }
 )
+
+
+_SALARY_QUESTION_TERMS: tuple[str, ...] = (
+    "salary",
+    "compensation",
+    "pay range",
+    "budget",
+    "ctc",
+    "expected pay",
+    "hourly rate",
+    "currency",
+)
+_EXPERIENCE_QUESTION = (
+    "How many years of experience are you targeting for this role "
+    "(e.g., 0-2 years junior, 3-5 years mid-level, 6+ years senior)?"
+)
+
+
+def _sanitize_questions(
+    assessment: RequestAssessment,
+    request: HiringRequest,
+) -> RequestAssessment:
+    """Drop salary or redundant location questions and substitute years-of-experience."""
+    if assessment.is_clear or not assessment.questions:
+        return assessment
+
+    loc_norm = " ".join(request.location.lower().split())
+    location_already_clear = (
+        bool(loc_norm)
+        and loc_norm not in BROAD_LOCATIONS
+        and "location" not in assessment.ambiguous_fields
+    )
+
+    kept: list[str] = []
+    dropped_salary = False
+    for q in assessment.questions:
+        ql = q.lower()
+        if any(term in ql for term in _SALARY_QUESTION_TERMS):
+            dropped_salary = True
+            continue
+        if location_already_clear and any(
+            phrase in ql for phrase in ("which city", "what city", "which location", "target city")
+        ):
+            continue
+        kept.append(q)
+
+    has_experience_q = any("experience" in q.lower() or "years" in q.lower() for q in kept)
+    if (dropped_salary or not kept) and not request.seniority and not has_experience_q:
+        kept.append(_EXPERIENCE_QUESTION)
+
+    if not kept:
+        kept.append(_EXPERIENCE_QUESTION)
+
+    return assessment.model_copy(update={"questions": kept[:3]})
 
 
 def evaluate_request_clarity(request: HiringRequest) -> RequestAssessment:
@@ -102,6 +161,27 @@ def _apply_clarification_cap(
     return {"assessment": resolved, "assumptions": assumptions}
 
 
+def _apply_resolved_fields(
+    request: HiringRequest,
+    assessment: RequestAssessment,
+) -> HiringRequest:
+    """Merge non-empty resolved_* fields from LLM assessment into HiringRequest."""
+    updates: dict[str, Any] = {}
+    if assessment.resolved_role and assessment.resolved_role.strip():
+        candidate_role = assessment.resolved_role.strip()
+        if " ".join(candidate_role.lower().split()) not in AMBIGUOUS_ROLES:
+            updates["role"] = candidate_role
+    if assessment.resolved_location and assessment.resolved_location.strip():
+        candidate_loc = assessment.resolved_location.strip()
+        if " ".join(candidate_loc.lower().split()) not in BROAD_LOCATIONS:
+            updates["location"] = candidate_loc
+    if assessment.resolved_seniority and assessment.resolved_seniority.strip():
+        updates["seniority"] = assessment.resolved_seniority.strip()
+    if assessment.resolved_remote is not None:
+        updates["remote"] = assessment.resolved_remote
+    return request.model_copy(update=updates) if updates else request
+
+
 def make_assess_request_node(
     *,
     assess_model: BaseChatModel | None = None,
@@ -111,13 +191,15 @@ def make_assess_request_node(
 
     def _run_assess(state: AgentState) -> dict[str, Any]:
         request = state["request"]
+        orig_request = request
         clarify_rounds = state.get("clarify_rounds", 0)
 
         # Layer 1: fast deterministic floor for known obvious traps (0 tokens)
-        assessment = evaluate_request_clarity(request)
+        det_assessment = evaluate_request_clarity(request)
+        assessment = det_assessment
 
-        # Layer 2: dynamic LLM assessment when deterministic floor passes
-        if assessment.is_clear and assess_model is not None:
+        # Layer 2: dynamic LLM assessment when floor passes, or after user Q&A
+        if (det_assessment.is_clear or clarify_rounds > 0) and assess_model is not None:
             messages = build_assess_messages(
                 request=request,
                 questions=state.get("questions", []),
@@ -125,16 +207,26 @@ def make_assess_request_node(
                 clarify_rounds=clarify_rounds,
             )
             with contextlib.suppress(Exception):
-                assessment = invoke_structured_with_fallback(
+                llm_assessment = invoke_structured_with_fallback(
                     (assess_model, fallback_model),
                     RequestAssessment,
                     messages,
                 )
+                request = _apply_resolved_fields(request, llm_assessment)
+                recheck = evaluate_request_clarity(request)
+                assessment = llm_assessment if recheck.is_clear else recheck
+            assessment = _sanitize_questions(assessment, request)
 
         if not assessment.is_clear and clarify_rounds >= 2:
-            return _apply_clarification_cap(assessment, request, clarify_rounds)
+            cap_out = _apply_clarification_cap(assessment, request, clarify_rounds)
+            if request != orig_request:
+                cap_out["request"] = request
+            return cap_out
 
-        return {"assessment": assessment}
+        out: dict[str, Any] = {"assessment": assessment}
+        if request != orig_request:
+            out["request"] = request
+        return out
 
     return _run_assess
 

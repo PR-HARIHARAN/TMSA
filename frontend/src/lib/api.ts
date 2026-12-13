@@ -64,6 +64,7 @@ function buildCredentialHeaders(): Record<string, string> {
   const creds = getApiCredentials()
   const headers: Record<string, string> = {}
   if (creds.groqApiKey) headers['X-Groq-API-Key'] = creds.groqApiKey
+  if (creds.extraGroqApiKeys) headers['X-Groq-API-Keys'] = creds.extraGroqApiKeys
   if (creds.adzunaAppId) headers['X-Adzuna-App-ID'] = creds.adzunaAppId
   if (creds.adzunaAppKey) headers['X-Adzuna-App-Key'] = creds.adzunaAppKey
   return headers

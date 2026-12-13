@@ -41,8 +41,6 @@ def compute_market_stats(
     batches_failed = sum(1 for b in batch_results if b.failed)
 
     for batch in batch_results:
-        if batch.failed:
-            continue
         for ext in batch.extractions:
             extractions_by_id[ext.posting_id] = ext
 

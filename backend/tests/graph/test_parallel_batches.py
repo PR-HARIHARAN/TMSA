@@ -285,3 +285,38 @@ def test_batch_timeout_budget_preserves_partial_and_exits_promptly() -> None:
     assert batch.failed is True
     assert "budget" in (batch.error or "").lower()
     assert len(batch.extractions) >= 1
+
+
+def test_relevance_filter_excludes_off_role_postings_before_batch_analysis() -> None:
+    from typing import cast
+
+    from talent_scout.analysis.relevance import filter_relevant_postings
+    from talent_scout.graph.nodes.analyse import make_route_to_batches
+    from talent_scout.models.request import SearchPlan
+    from talent_scout.state import AgentState
+
+    mixed = [
+        Posting(id="1", title="Backend Engineer"),
+        Posting(id="2", title="Senior Backend Python Developer"),
+        Posting(id="3", title="Civil Engineer"),
+        Posting(id="4", title="Mechanical Engineer"),
+        Posting(id="5", title="Frontend Engineer"),
+        Posting(id="6", title="Sales Manager"),
+    ]
+    variants = ["Backend Engineer", "Backend Software Engineer"]
+    filtered = filter_relevant_postings(mixed, variants)
+    assert [p.id for p in filtered] == ["1", "2"]
+
+    router = make_route_to_batches()
+    sends = router(
+        cast(
+            AgentState,
+            {
+                "request": HiringRequest(role="Backend Engineer", location="Bangalore"),
+                "plan": SearchPlan(title_variants=variants, country="in", location="Bangalore"),
+                "postings": mixed,
+            },
+        )
+    )
+    assert len(sends) == 1
+    assert [p.id for p in sends[0].arg["postings"]] == ["1", "2"]

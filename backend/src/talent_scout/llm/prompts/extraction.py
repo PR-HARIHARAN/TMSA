@@ -35,7 +35,7 @@ def build_extraction_messages(
     for p in postings:
         safe_title = _escape_delimiters(p.title)
         safe_company = _escape_delimiters(p.company)
-        safe_desc = _escape_delimiters(p.description_snippet)
+        safe_desc = _escape_delimiters(p.description_snippet[:240])
         blocks.append(
             f'<POSTING id="{p.id}">\n'
             f"TITLE: {safe_title}\n"

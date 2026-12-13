@@ -225,3 +225,59 @@ def test_fetch_postings_falls_back_to_deterministic_when_llm_fails() -> None:
     out = node(state)
     assert len(out["postings"]) > 0
     assert any("falling back to deterministic search" in w for w in out["warnings"])
+
+
+def test_groq_429_waits_up_to_30s_emits_ui_notice_and_rotates_multi_keys() -> None:
+    from talent_scout.config import Settings
+
+    cfg = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        groq_api_key=SecretStr("gsk_key_one, gsk_key_two"),
+        groq_api_keys=SecretStr("gsk_key_two, gsk_key_three"),
+        adzuna_app_id=SecretStr("id"),
+        adzuna_app_key=SecretStr("key"),
+    )
+    keys = cfg.get_groq_api_keys()
+    assert [k.get_secret_value() for k in keys] == ["gsk_key_one", "gsk_key_two", "gsk_key_three"]
+
+    anchor = ChatGroq(model="openai/gpt-oss-20b", api_key=keys[0])
+    expanded, has_groq = _expand_candidates((anchor,), extra_api_keys=keys)
+    assert has_groq is True
+    assert len(expanded) == 6  # 2 models x 3 keys
+
+    sleeps: list[float] = []
+    notices: list[dict[str, Any]] = []
+    recovered: list[dict[str, Any]] = []
+    attempts = {"count": 0}
+    rate_err = RuntimeError(
+        "Error code: 429 - {'error': {'message': 'Rate limit reached for model "
+        "`openai/gpt-oss-120b` using key gsk_key_one. Please try again in 13.3575s.'}}"
+    )
+
+    def _call(m: BaseChatModel) -> str:
+        attempts["count"] += 1
+        if attempts["count"] <= 6:
+            raise rate_err
+        return "ok-after-wait"
+
+    res = invoke_with_model_fallback(
+        (anchor,),
+        _call,
+        extra_api_keys=keys,
+        max_wait_cycles=4,
+        max_sleep_seconds=30.0,
+        sleep_fn=sleeps.append,
+        on_wait=notices.append,
+        on_recovered=recovered.append,
+        node_name="analyse_batch",
+    )
+    assert res == "ok-after-wait"
+    assert len(sleeps) == 1
+    assert 13.5 <= sleeps[0] <= 14.5
+    assert len(notices) == 1
+    assert notices[0]["node"] == "analyse_batch"
+    assert "gsk_key_one" not in notices[0]["error"]
+    assert "[REDACTED]" in notices[0]["error"]
+    assert len(recovered) == 1
+    assert recovered[0]["attempts"] == 2
+    assert recovered[0]["node"] == "analyse_batch"

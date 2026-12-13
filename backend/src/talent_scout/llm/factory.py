@@ -11,7 +11,7 @@ from typing import Any, Literal
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage, SystemMessage
 from langchain_groq import ChatGroq
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from talent_scout.config import Settings
 from talent_scout.logging import get_logger
@@ -36,6 +36,85 @@ _RETRY_MIN_SEC_RE = re.compile(
 )
 
 
+_GROQ_KEY_RE = re.compile(r"gsk_[A-Za-z0-9_-]+")
+
+
+def _redact_error_text(exc: Exception | None) -> str:
+    if exc is None:
+        return "rate limit exceeded"
+    text = _GROQ_KEY_RE.sub("[REDACTED]", str(exc))
+    return text[:220]
+
+
+def _emit_rate_limit_to_ui(
+    *,
+    wait_seconds: float,
+    cycle: int,
+    max_cycles: int,
+    error_text: str,
+    node_name: str = "llm",
+) -> None:
+    msg = (
+        f"Groq rate limit reached ({error_text}). "
+        f"Waiting {wait_seconds:.1f}s before retrying (attempt {cycle + 1}/{max_cycles})..."
+    )
+    try:
+        from langgraph.config import get_stream_writer
+
+        writer = get_stream_writer()
+        writer(
+            {
+                "type": "warning",
+                "data": {"code": "rate_limit_wait", "message": msg, "node": node_name},
+            }
+        )
+        writer(
+            {
+                "type": "status.text",
+                "data": {
+                    "text": f"Groq limit reached — waiting {wait_seconds:.1f}s then retrying...",
+                    "node": node_name,
+                },
+            }
+        )
+    except Exception:
+        pass
+
+
+def _emit_rate_limit_recovered_to_ui(
+    *,
+    attempts: int,
+    max_cycles: int,
+    model_name: str,
+    node_name: str = "llm",
+) -> None:
+    msg = (
+        f"Rate limit retry succeeded on attempt {attempts}/{max_cycles + 1} "
+        f"using {model_name} — continuing."
+    )
+    try:
+        from langgraph.config import get_stream_writer
+
+        writer = get_stream_writer()
+        writer(
+            {
+                "type": "warning",
+                "data": {"code": "rate_limit_recovered", "message": msg, "node": node_name},
+            }
+        )
+        writer(
+            {
+                "type": "status.text",
+                "data": {
+                    "text": f"Recovered from rate limit using {model_name}.",
+                    "node": node_name,
+                },
+            }
+        )
+    except Exception:
+        pass
+
+
 def build_chat_model(
     tier: ModelTier = "primary",
     *,
@@ -43,6 +122,7 @@ def build_chat_model(
     temperature: float = 0.0,
     timeout: float = 30.0,
     max_tokens: int | None = None,
+    api_key: SecretStr | None = None,
 ) -> BaseChatModel:
     """Instantiate a Groq chat model for the requested tier."""
     model_map: dict[ModelTier, str] = {
@@ -52,9 +132,11 @@ def build_chat_model(
     }
     selected = model_map[tier]
     reasoning_effort = "low" if tier in ("fast", "fallback") else None
+    keys = settings.get_groq_api_keys()
+    resolved_key = api_key or (keys[0] if keys else settings.groq_api_key)
     return ChatGroq(
         model=selected,
-        api_key=settings.groq_api_key,
+        api_key=resolved_key,
         temperature=temperature,
         max_retries=0,
         timeout=timeout,
@@ -158,14 +240,30 @@ def _with_max_tokens(model: BaseChatModel, max_tokens: int | None) -> BaseChatMo
     return model.model_copy(update={"max_tokens": max_tokens})
 
 
+def _secret_key_value(secret: SecretStr | None) -> str:
+    if secret is None:
+        return ""
+    return secret.get_secret_value().strip()
+
+
 def _expand_candidates(
     models: Sequence[BaseChatModel | None],
+    *,
+    extra_api_keys: Sequence[SecretStr] = (),
 ) -> tuple[list[BaseChatModel], bool]:
-    """Deduplicate provided models and append Groq rotation models if any ChatGroq is present."""
+    """Deduplicate models and expand across Groq rotation models and API keys."""
     candidates: list[BaseChatModel] = []
     seen_ids: set[int] = set()
-    seen_groq_names: set[str] = set()
+    seen_groq_pairs: set[tuple[str, str]] = set()
     groq_anchor: ChatGroq | None = None
+    groq_keys: list[SecretStr] = []
+    seen_key_vals: set[str] = set()
+
+    for k in extra_api_keys:
+        kv = _secret_key_value(k)
+        if kv and kv not in seen_key_vals:
+            seen_key_vals.add(kv)
+            groq_keys.append(k)
 
     for m in models:
         if m is None:
@@ -174,9 +272,15 @@ def _expand_candidates(
             if groq_anchor is None:
                 groq_anchor = m
             name = str(getattr(m, "model_name", ""))
-            if name in seen_groq_names:
+            kv = _secret_key_value(m.groq_api_key)
+            if kv and kv not in seen_key_vals:
+                seen_key_vals.add(kv)
+                if m.groq_api_key is not None:
+                    groq_keys.append(m.groq_api_key)
+            pair = (name, kv)
+            if pair in seen_groq_pairs:
                 continue
-            seen_groq_names.add(name)
+            seen_groq_pairs.add(pair)
             candidates.append(m)
         else:
             if id(m) in seen_ids:
@@ -185,20 +289,25 @@ def _expand_candidates(
             candidates.append(m)
 
     if groq_anchor is not None:
-        for alt_name in GROQ_ROTATION_MODELS:
-            if alt_name in seen_groq_names:
-                continue
-            seen_groq_names.add(alt_name)
-            candidates.append(
-                ChatGroq(
-                    model=alt_name,
-                    api_key=groq_anchor.groq_api_key,
-                    temperature=getattr(groq_anchor, "temperature", 0.0) or 0.0,
-                    max_retries=0,
-                    timeout=getattr(groq_anchor, "request_timeout", 30.0) or 30.0,
-                    reasoning_effort=getattr(groq_anchor, "reasoning_effort", None),
+        if not groq_keys and groq_anchor.groq_api_key is not None:
+            groq_keys.append(groq_anchor.groq_api_key)
+        for key in groq_keys:
+            kv = _secret_key_value(key)
+            for alt_name in GROQ_ROTATION_MODELS:
+                pair = (alt_name, kv)
+                if pair in seen_groq_pairs:
+                    continue
+                seen_groq_pairs.add(pair)
+                candidates.append(
+                    ChatGroq(
+                        model=alt_name,
+                        api_key=key,
+                        temperature=getattr(groq_anchor, "temperature", 0.0) or 0.0,
+                        max_retries=0,
+                        timeout=getattr(groq_anchor, "request_timeout", 30.0) or 30.0,
+                        reasoning_effort=getattr(groq_anchor, "reasoning_effort", None),
+                    )
                 )
-            )
 
     return candidates, groq_anchor is not None
 
@@ -207,17 +316,22 @@ def invoke_with_model_fallback[T](
     models: Sequence[BaseChatModel | None],
     call_fn: Callable[[BaseChatModel], T],
     *,
-    max_wait_cycles: int = 2,
-    max_sleep_seconds: float = 20.0,
+    extra_api_keys: Sequence[SecretStr] = (),
+    max_wait_cycles: int = 4,
+    max_sleep_seconds: float = 30.0,
     sleep_fn: Callable[[float], None] = time.sleep,
+    on_wait: Callable[[dict[str, Any]], None] | None = None,
+    on_recovered: Callable[[dict[str, Any]], None] | None = None,
+    node_name: str = "llm",
 ) -> T:
-    """Invoke call_fn across models with Groq model rotation and rate-limit cooldown waits."""
-    candidates, has_groq = _expand_candidates(models)
+    """Invoke call_fn across models/keys with Groq rate-limit waits and live UI notices."""
+    candidates, has_groq = _expand_candidates(models, extra_api_keys=extra_api_keys)
     if not candidates:
         raise RuntimeError("No chat models configured")
 
     max_tokens_clamp: int | None = None
     last_error: Exception | None = None
+    had_rate_limit_wait = False
 
     for cycle in range(max_wait_cycles + 1):
         cycle_rate_limited = False
@@ -226,17 +340,37 @@ def invoke_with_model_fallback[T](
         for candidate in candidates:
             model_to_use = _with_max_tokens(candidate, max_tokens_clamp)
             try:
-                return call_fn(model_to_use)
+                result = call_fn(model_to_use)
+                if had_rate_limit_wait:
+                    model_label = str(getattr(candidate, "model_name", type(candidate).__name__))
+                    if on_recovered is not None:
+                        on_recovered(
+                            {
+                                "attempts": cycle + 1,
+                                "max_cycles": max_wait_cycles,
+                                "model_name": model_label,
+                                "node": node_name,
+                            }
+                        )
+                    else:
+                        _emit_rate_limit_recovered_to_ui(
+                            attempts=cycle + 1,
+                            max_cycles=max_wait_cycles,
+                            model_name=model_label,
+                            node_name=node_name,
+                        )
+                return result
             except Exception as exc:
                 last_error = exc
                 model_label = getattr(candidate, "model_name", type(candidate).__name__)
                 if is_rate_limit_error(exc):
                     cycle_rate_limited = True
+                    had_rate_limit_wait = True
                     if is_output_limit_error(exc):
                         max_tokens_clamp = 768
                     parsed_wait = parse_retry_after_seconds(
                         exc,
-                        default_seconds=2.0 if has_groq else 0.0,
+                        default_seconds=15.0 if has_groq else 0.0,
                         max_seconds=max_sleep_seconds,
                     )
                     if not has_groq and _RETRY_MIN_SEC_RE.search(str(exc)) is None:
@@ -248,7 +382,7 @@ def invoke_with_model_fallback[T](
                         failed_model=model_label,
                         cycle=cycle,
                         wait_s=parsed_wait,
-                        error=str(exc)[:240],
+                        error=_redact_error_text(exc),
                     )
                     continue
 
@@ -266,9 +400,31 @@ def invoke_with_model_fallback[T](
         if not cycle_rate_limited or cycle >= max_wait_cycles:
             break
         if longest_wait > 0:
+            error_summary = _redact_error_text(last_error)
             _safe_log(
-                "info", "groq_rate_limit_cooldown_wait", wait_seconds=longest_wait, cycle=cycle
+                "info",
+                "groq_rate_limit_cooldown_wait",
+                wait_seconds=longest_wait,
+                cycle=cycle,
             )
+            if on_wait is not None:
+                on_wait(
+                    {
+                        "wait_seconds": longest_wait,
+                        "cycle": cycle,
+                        "max_cycles": max_wait_cycles,
+                        "error": error_summary,
+                        "node": node_name,
+                    }
+                )
+            else:
+                _emit_rate_limit_to_ui(
+                    wait_seconds=longest_wait,
+                    cycle=cycle,
+                    max_cycles=max_wait_cycles,
+                    error_text=error_summary,
+                    node_name=node_name,
+                )
             sleep_fn(longest_wait)
 
     raise RuntimeError(str(last_error) if last_error else "All LLM candidates failed")
@@ -279,9 +435,13 @@ def invoke_structured_with_fallback[S: BaseModel](
     schema: type[S],
     messages: Sequence[BaseMessage],
     *,
-    max_wait_cycles: int = 2,
-    max_sleep_seconds: float = 20.0,
+    extra_api_keys: Sequence[SecretStr] = (),
+    max_wait_cycles: int = 4,
+    max_sleep_seconds: float = 30.0,
     sleep_fn: Callable[[float], None] = time.sleep,
+    on_wait: Callable[[dict[str, Any]], None] | None = None,
+    on_recovered: Callable[[dict[str, Any]], None] | None = None,
+    node_name: str = "llm",
 ) -> S:
     """Invoke structured output via Groq json_schema, json_mode/tool fallbacks, and 429 rotation."""
 
@@ -347,7 +507,11 @@ def invoke_structured_with_fallback[S: BaseModel](
     return invoke_with_model_fallback(
         models,
         _call,
+        extra_api_keys=extra_api_keys,
         max_wait_cycles=max_wait_cycles,
         max_sleep_seconds=max_sleep_seconds,
         sleep_fn=sleep_fn,
+        on_wait=on_wait,
+        on_recovered=on_recovered,
+        node_name=node_name,
     )

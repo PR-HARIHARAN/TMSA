@@ -181,6 +181,7 @@ def create_app(
             "X-Adzuna-App-Key",
             "X-Client-ID",
             "X-Groq-API-Key",
+            "X-Groq-API-Keys",
             "X-Request-ID",
         ],
     )
@@ -244,11 +245,14 @@ def create_app(
 
     def _extract_user_credentials(request: Request) -> dict[str, str] | None:
         groq_key = (request.headers.get("X-Groq-API-Key") or "").strip()
+        groq_keys = (request.headers.get("X-Groq-API-Keys") or "").strip()
         app_id = (request.headers.get("X-Adzuna-App-ID") or "").strip()
         app_key = (request.headers.get("X-Adzuna-App-Key") or "").strip()
         creds: dict[str, str] = {}
         if groq_key:
             creds["groq_api_key"] = groq_key
+        if groq_keys:
+            creds["groq_api_keys"] = groq_keys
         if app_id:
             creds["adzuna_app_id"] = app_id
         if app_key:

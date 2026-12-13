@@ -21,6 +21,9 @@ export function ApiKeysModal({
   onClose,
 }: ApiKeysModalProps) {
   const [groqApiKey, setGroqApiKey] = useState(initialCredentials.groqApiKey)
+  const [extraGroqApiKeys, setExtraGroqApiKeys] = useState(
+    initialCredentials.extraGroqApiKeys ?? '',
+  )
   const [adzunaAppId, setAdzunaAppId] = useState(initialCredentials.adzunaAppId)
   const [adzunaAppKey, setAdzunaAppKey] = useState(initialCredentials.adzunaAppKey)
   const [showSecrets, setShowSecrets] = useState(false)
@@ -39,7 +42,12 @@ export function ApiKeysModal({
       return
     }
     setError(null)
-    const saved = setApiCredentials({ groqApiKey, adzunaAppId, adzunaAppKey })
+    const saved = setApiCredentials({
+      groqApiKey,
+      extraGroqApiKeys,
+      adzunaAppId,
+      adzunaAppKey,
+    })
     onSaved(saved)
     onClose()
   }
@@ -47,9 +55,10 @@ export function ApiKeysModal({
   const handleClear = () => {
     clearApiCredentials()
     setGroqApiKey('')
+    setExtraGroqApiKeys('')
     setAdzunaAppId('')
     setAdzunaAppKey('')
-    onSaved({ groqApiKey: '', adzunaAppId: '', adzunaAppKey: '' })
+    onSaved({ groqApiKey: '', extraGroqApiKeys: '', adzunaAppId: '', adzunaAppKey: '' })
   }
 
   return (
@@ -96,6 +105,20 @@ export function ApiKeysModal({
               value={groqApiKey}
               onChange={(e) => setGroqApiKey(e.target.value)}
               placeholder="gsk_..."
+              className="mt-1 w-full rounded-lg border rule-hairline bg-[hsl(var(--surface-l1))] px-3 py-2 font-mono text-[13px] text-[hsl(var(--fg-primary))] outline-none focus:border-[hsl(var(--fg-primary))]"
+            />
+          </label>
+
+          <label className="block">
+            <span className="text-[12px] font-medium text-[hsl(var(--fg-primary))]">
+              Extra Groq API Keys (optional, for parallel batches)
+            </span>
+            <input
+              type={showSecrets ? 'text' : 'password'}
+              autoComplete="off"
+              value={extraGroqApiKeys}
+              onChange={(e) => setExtraGroqApiKeys(e.target.value)}
+              placeholder="gsk_key2, gsk_key3..."
               className="mt-1 w-full rounded-lg border rule-hairline bg-[hsl(var(--surface-l1))] px-3 py-2 font-mono text-[13px] text-[hsl(var(--fg-primary))] outline-none focus:border-[hsl(var(--fg-primary))]"
             />
           </label>

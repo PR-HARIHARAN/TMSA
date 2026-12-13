@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from pydantic import SecretStr
 
 from talent_scout.graph.nodes import (
     BatchTaskInput,
@@ -50,6 +52,7 @@ def build_graph(
     extraction_model: BaseChatModel | None = None,
     brief_model: BaseChatModel | None = None,
     fallback_model: BaseChatModel | None = None,
+    groq_api_keys: Sequence[SecretStr] = (),
     approve_plan_enabled: bool = False,
     min_relevant: int = 15,
     max_postings_analysed: int = 400,
@@ -74,7 +77,11 @@ def build_graph(
         plan_model=plan_model,
         fallback_model=fallback_model,
     )
-    approve_node = make_approve_plan_node(enabled=approve_plan_enabled)
+    approve_node = make_approve_plan_node(
+        enabled=approve_plan_enabled,
+        edit_model=chat_model or assess_model,
+        fallback_model=fallback_model,
+    )
     fetch_node = make_fetch_postings_node(
         client,
         chat_model=fetch_model,
@@ -85,6 +92,7 @@ def build_graph(
     analyse_node = make_analyse_batch_node(
         extraction_model=extraction_model,
         fallback_model=fallback_model,
+        groq_api_keys=groq_api_keys,
     )
     write_brief_node = make_write_brief_node(
         primary_model=brief_model,

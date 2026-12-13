@@ -145,7 +145,8 @@ class RunManager:
         creds = user_credentials or {}
         has_groq = bool(
             creds.get("groq_api_key", "").strip()
-            or self.settings.groq_api_key.get_secret_value().strip()
+            or creds.get("groq_api_keys", "").strip()
+            or self.settings.get_groq_api_keys()
         )
         has_adzuna = bool(
             (

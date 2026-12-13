@@ -93,6 +93,9 @@ def _build_deterministic_plan(req: HiringRequest) -> SearchPlan:
         else req.location.strip()
     )
     return SearchPlan(
+        role=req.role.strip(),
+        seniority=req.seniority,
+        remote=req.remote,
         title_variants=title_variants,
         country=infer_country(req.location, currency=req.currency),
         location=loc,
@@ -134,6 +137,9 @@ def make_plan_search_node(
                 variants.insert(0, req.role.strip())
             return {
                 "plan": SearchPlan(
+                    role=req.role.strip(),
+                    seniority=req.seniority,
+                    remote=req.remote,
                     title_variants=variants[:4],
                     secondary_variants=[v.strip() for v in draft.secondary_variants if v.strip()],
                     broad_variants=[v.strip() for v in draft.broad_variants if v.strip()],

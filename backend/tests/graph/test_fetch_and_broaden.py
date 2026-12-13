@@ -243,3 +243,43 @@ def test_infer_country_uses_currency_fallback_for_unknown_city() -> None:
     assert infer_country("Some Small Village", currency="INR") == "in"
     assert infer_country("Some Small Town", currency="USD") == "us"
     assert infer_country("Pune") == "in"
+
+
+def test_approve_plan_supports_role_experience_and_chat_instruction_edits(tmp_path: Path) -> None:
+    store = ReplayStore(fixtures_dir=tmp_path)
+    client = AdzunaClient(mode="replay", replay_store=store)
+    graph = build_graph(
+        checkpointer=build_checkpointer("memory"),
+        adzuna_client=client,
+        approve_plan_enabled=True,
+        min_relevant=0,
+    )
+    config: RunnableConfig = {"configurable": {"thread_id": "approve-edit-chat"}}
+    paused = graph.invoke(
+        {"request": HiringRequest(role="Data Analyst", location="London")},
+        config=config,
+    )
+    assert "__interrupt__" in paused
+    plan_payload = paused["__interrupt__"][0].value["plan"]
+    assert plan_payload["role"] == "Data Analyst"
+    assert plan_payload["location"] == "London"
+
+    resumed = graph.invoke(
+        Command(
+            resume={
+                "approved": True,
+                "instructions": (
+                    "change role to Backend Python Engineer, 5+ years, city to Pune, 14 days"
+                ),
+            }
+        ),
+        config=config,
+    )
+    assert "__interrupt__" not in resumed
+    snap = graph.get_state(config)
+    assert snap.values["plan"].role == "Backend Python Engineer"
+    assert snap.values["plan"].title_variants[0] == "Backend Python Engineer"
+    assert "5+ years" in (snap.values["plan"].seniority or "")
+    assert snap.values["plan"].location == "Pune"
+    assert snap.values["plan"].country == "in"
+    assert snap.values["plan"].max_days_old == 14

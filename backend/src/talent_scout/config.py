@@ -23,6 +23,10 @@ class Settings(BaseSettings):
         default=SecretStr(""),
         validation_alias=AliasChoices("GROQ_API_KEY", "groq_api_key"),
     )
+    groq_api_keys: SecretStr = Field(
+        default=SecretStr(""),
+        validation_alias=AliasChoices("GROQ_API_KEYS", "groq_api_keys"),
+    )
     adzuna_app_id: SecretStr = Field(
         default=SecretStr(""),
         validation_alias=AliasChoices("ADZUNA_APP_ID", "app_id", "adzuna_app_id"),
@@ -94,16 +98,33 @@ class Settings(BaseSettings):
     max_request_body_bytes: int = Field(default=65_536, ge=1024, le=1_048_576)
     max_concurrent_runs: int = Field(default=10, ge=1, le=100)
     max_user_concurrent_runs: int = Field(default=2, ge=1, le=20)
-    run_active_timeout_seconds: int = Field(default=300, ge=30, le=1800)
+    run_active_timeout_seconds: int = Field(default=600, ge=30, le=1800)
 
     # Observability
     log_level: str = "INFO"
+
+    def get_groq_api_keys(self) -> list[SecretStr]:
+        """Return deduplicated non-empty Groq API keys from GROQ_API_KEY and GROQ_API_KEYS."""
+        seen: set[str] = set()
+        keys: list[SecretStr] = []
+        for raw_secret in (self.groq_api_key, self.groq_api_keys):
+            raw = raw_secret.get_secret_value().strip()
+            if not raw:
+                continue
+            for part in raw.replace("\n", ",").split(","):
+                token = part.strip()
+                if token and token not in seen:
+                    seen.add(token)
+                    keys.append(SecretStr(token))
+        return keys
 
     @model_validator(mode="after")
     def _require_server_secrets_unless_byok(self) -> Settings:
         if self.allow_client_keys:
             return self
-        for field_name in ("groq_api_key", "adzuna_app_id", "adzuna_app_key"):
+        if not self.get_groq_api_keys():
+            raise ValueError("Required secret groq_api_key must not be empty")
+        for field_name in ("adzuna_app_id", "adzuna_app_key"):
             val = getattr(self, field_name).get_secret_value().strip()
             if not val:
                 raise ValueError(f"Required secret {field_name} must not be empty")

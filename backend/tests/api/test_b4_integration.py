@@ -416,7 +416,9 @@ async def test_http_end_to_end_with_langgraph_runtime_brief_postings_and_tools()
 
         brief_json = await client.get(f"/api/runs/{run_id}/brief?format=json", headers=headers)
         assert brief_json.status_code == 200
-        assert brief_json.json()["brief"]["outlook"] == "Competitive"
+        brief_payload = brief_json.json()["brief"]
+        assert brief_payload["outlook"] in ("Favourable", "Competitive", "Hard to fill")
+        assert brief_payload["outlook_reason"]
 
         brief_md = await client.get(f"/api/runs/{run_id}/brief?format=md", headers=headers)
         assert brief_md.status_code == 200

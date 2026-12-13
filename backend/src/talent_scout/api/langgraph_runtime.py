@@ -99,7 +99,7 @@ class LangGraphRuntime:
         self.graph: Any = None
         if (
             settings.agent_mode != "live"
-            or settings.groq_api_key.get_secret_value().strip()
+            or settings.get_groq_api_keys()
             or any(
                 m is not None
                 for m in (
@@ -135,7 +135,8 @@ class LangGraphRuntime:
         settings: Settings,
         adzuna_client: AdzunaClient,
     ) -> Any:
-        has_key = bool(settings.groq_api_key.get_secret_value().strip())
+        groq_keys = settings.get_groq_api_keys()
+        has_key = bool(groq_keys)
         fast = (
             self._assess_model
             or self._plan_model
@@ -166,6 +167,7 @@ class LangGraphRuntime:
             extraction_model=self._extraction_model or fast,
             brief_model=strong,
             fallback_model=fb,
+            groq_api_keys=groq_keys,
             approve_plan_enabled=settings.approve_plan,
             min_relevant=self.min_relevant,
             max_postings_analysed=settings.max_postings_analysed,
@@ -174,10 +176,11 @@ class LangGraphRuntime:
     def _resolve_graph(self, user_credentials: dict[str, str] | None) -> Any:
         creds = user_credentials or {}
         groq_key = creds.get("groq_api_key", "").strip()
+        groq_keys = creds.get("groq_api_keys", "").strip()
         app_id = creds.get("adzuna_app_id", "").strip()
         app_key = creds.get("adzuna_app_key", "").strip()
 
-        if not (groq_key or (app_id and app_key)):
+        if not (groq_key or groq_keys or (app_id and app_key)):
             if self.graph is not None:
                 return self.graph
             return self._compile_for_settings(self.settings, self.adzuna_client)
@@ -185,6 +188,8 @@ class LangGraphRuntime:
         updates: dict[str, Any] = {}
         if groq_key:
             updates["groq_api_key"] = SecretStr(groq_key)
+        if groq_keys:
+            updates["groq_api_keys"] = SecretStr(groq_keys)
         if app_id:
             updates["adzuna_app_id"] = SecretStr(app_id)
         if app_key:

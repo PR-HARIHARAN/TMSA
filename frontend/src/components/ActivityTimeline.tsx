@@ -281,17 +281,29 @@ export function ActivityTimeline({ run, toolRegistry, onOpenEvidence }: Activity
             </div>
           )}
 
-          {run.warnings.map((w, idx) => (
-            <div
-              key={`${w.code}-${idx}`}
-              className="flex items-start gap-2 rounded-lg border rule-hairline bg-[var(--bg-warning)] px-3 py-2 text-[13px] text-[hsl(var(--fg-warning))]"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <span className="font-mono text-[11px] font-medium">[{w.code}]</span> {w.message}
+          {run.warnings.map((w, idx) =>
+            w.code === 'rate_limit_recovered' ? (
+              <div
+                key={`${w.code}-${idx}`}
+                className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[13px] text-[hsl(var(--fg-positive))]"
+              >
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <span className="font-mono text-[11px] font-medium">[{w.code}]</span> {w.message}
+                </div>
               </div>
-            </div>
-          ))}
+            ) : (
+              <div
+                key={`${w.code}-${idx}`}
+                className="flex items-start gap-2 rounded-lg border rule-hairline bg-[var(--bg-warning)] px-3 py-2 text-[13px] text-[hsl(var(--fg-warning))]"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <span className="font-mono text-[11px] font-medium">[{w.code}]</span> {w.message}
+                </div>
+              </div>
+            ),
+          )}
 
           {run.errors.map((err, idx) => (
             <div

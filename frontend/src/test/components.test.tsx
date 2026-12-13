@@ -218,4 +218,56 @@ describe('BriefReport and InterruptCard', () => {
     expect(screen.getByText('Median').tagName).toBe('STRONG')
     expect(screen.getByText('Clean outliers').closest('li')).toBeInTheDocument()
   })
+
+  it('displays and edits role, experience, city, variants, and chat instructions in approve_plan', async () => {
+    const user = userEvent.setup()
+    const onResume = vi.fn().mockResolvedValue(undefined)
+
+    render(
+      <InterruptCard
+        interrupt={{
+          interrupt_id: 'int-plan-1',
+          kind: 'approve_plan',
+          questions: [],
+          plan: {
+            role: 'Backend Engineer',
+            seniority: '5 years',
+            remote: 'onsite',
+            location: 'Bangalore',
+            country: 'in',
+            max_days_old: 30,
+            title_variants: ['Backend Engineer', 'Python Backend Developer'],
+          },
+          response_schema: {},
+          resolved: false,
+        }}
+        onResume={onResume}
+      />,
+    )
+
+    const roleInput = screen.getByLabelText(/Target Role/i) as HTMLInputElement
+    const expInput = screen.getByLabelText(/Experience \/ Seniority/i) as HTMLInputElement
+    const cityInput = screen.getByLabelText(/City \/ Location/i) as HTMLInputElement
+    expect(roleInput.value).toBe('Backend Engineer')
+    expect(expInput.value).toBe('5 years')
+    expect(cityInput.value).toBe('Bangalore')
+
+    await user.clear(roleInput)
+    await user.type(roleInput, 'Staff Backend Engineer')
+    await user.type(
+      screen.getByLabelText(/Or edit via chat instructions/i),
+      'change city to Pune, 14 days',
+    )
+    await user.click(screen.getByRole('button', { name: /Approve & Fetch/i }))
+
+    expect(onResume).toHaveBeenCalledWith('int-plan-1', {
+      approved: true,
+      role: 'Staff Backend Engineer',
+      seniority: '5 years',
+      remote: 'onsite',
+      location: 'Bangalore',
+      max_days_old: 30,
+      instructions: 'change city to Pune, 14 days',
+    })
+  })
 })
