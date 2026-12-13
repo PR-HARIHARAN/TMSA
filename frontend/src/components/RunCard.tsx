@@ -168,6 +168,7 @@ export function RunCard({
 
         {run.activeInterrupt && (
           <InterruptCard
+            key={run.activeInterrupt.interrupt_id}
             interrupt={run.activeInterrupt}
             onResume={(interruptId, value) => onResume(run.runId, interruptId, value)}
           />

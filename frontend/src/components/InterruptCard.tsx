@@ -1,5 +1,5 @@
 import { Check, HelpCircle, Lock, Send } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { InterruptView } from '../lib/runReducer'
 import type { RemoteMode } from '../types/api'
 
@@ -40,6 +40,32 @@ export function InterruptCard({ interrupt, onResume }: InterruptCardProps) {
   const [planInstructions, setPlanInstructions] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  const initialSeniority =
+    typeof interrupt.plan?.seniority === 'string' ? interrupt.plan.seniority : ''
+  const initialLocation =
+    typeof interrupt.plan?.location === 'string' ? interrupt.plan.location : ''
+  const initialRemote: RemoteMode =
+    interrupt.plan?.remote === 'remote' ||
+    interrupt.plan?.remote === 'hybrid' ||
+    interrupt.plan?.remote === 'onsite' ||
+    interrupt.plan?.remote === 'any'
+      ? interrupt.plan.remote
+      : 'any'
+  const initialDays =
+    typeof interrupt.plan?.max_days_old === 'number' ? String(interrupt.plan.max_days_old) : '30'
+
+  useEffect(() => {
+    setAnswers(questionList.map(() => ''))
+    setPlanRole(initialRole)
+    setPlanSeniority(initialSeniority)
+    setPlanRemote(initialRemote)
+    setPlanVariantsText(initialVariants.join(', '))
+    setPlanLocation(initialLocation)
+    setPlanDays(initialDays)
+    setPlanInstructions('')
+    setErrorMsg(null)
+  }, [interrupt.interrupt_id, interrupt.plan])
 
   const handleClarifySubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -143,7 +169,7 @@ export function InterruptCard({ interrupt, onResume }: InterruptCardProps) {
               type="text"
               value={planRole}
               onChange={(e) => setPlanRole(e.target.value)}
-              placeholder="e.g. Backend Engineer"
+              placeholder={initialRole || 'e.g. Backend Engineer'}
               disabled={submitting}
               className="mt-1 w-full rounded-lg border rule-hairline bg-[hsl(var(--surface-l1))] px-3 py-1.5 text-[14px] outline-none focus:border-[hsl(var(--fg-primary))]"
             />
@@ -156,7 +182,7 @@ export function InterruptCard({ interrupt, onResume }: InterruptCardProps) {
               type="text"
               value={planSeniority}
               onChange={(e) => setPlanSeniority(e.target.value)}
-              placeholder="e.g. 5 years / Senior"
+              placeholder={initialSeniority || 'e.g. 5 years / Senior'}
               disabled={submitting}
               className="mt-1 w-full rounded-lg border rule-hairline bg-[hsl(var(--surface-l1))] px-3 py-1.5 text-[14px] outline-none focus:border-[hsl(var(--fg-primary))]"
             />
@@ -169,7 +195,7 @@ export function InterruptCard({ interrupt, onResume }: InterruptCardProps) {
               type="text"
               value={planLocation}
               onChange={(e) => setPlanLocation(e.target.value)}
-              placeholder="e.g. Bangalore"
+              placeholder={initialLocation || 'e.g. Bangalore'}
               disabled={submitting}
               className="mt-1 w-full rounded-lg border rule-hairline bg-[hsl(var(--surface-l1))] px-3 py-1.5 text-[14px] outline-none focus:border-[hsl(var(--fg-primary))]"
             />
@@ -216,7 +242,7 @@ export function InterruptCard({ interrupt, onResume }: InterruptCardProps) {
             type="text"
             value={planVariantsText}
             onChange={(e) => setPlanVariantsText(e.target.value)}
-            placeholder="Backend Engineer, Python Backend Developer"
+            placeholder={initialVariants.join(', ') || 'Backend Engineer, Python Backend Developer'}
             disabled={submitting}
             className="mt-1 w-full rounded-lg border rule-hairline bg-[hsl(var(--surface-l1))] px-3 py-1.5 text-[13px] outline-none focus:border-[hsl(var(--fg-primary))]"
           />

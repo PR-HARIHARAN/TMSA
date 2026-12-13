@@ -270,4 +270,53 @@ describe('BriefReport and InterruptCard', () => {
       instructions: 'change city to Pune, 14 days',
     })
   })
+
+  it('syncs approve_plan inputs and placeholders when transitioning from clarify interrupt', () => {
+    const onResume = vi.fn().mockResolvedValue(undefined)
+    const { rerender } = render(
+      <InterruptCard
+        interrupt={{
+          interrupt_id: 'int-clarify-1',
+          kind: 'clarify',
+          questions: ['What specialization?'],
+          plan: null,
+          response_schema: {},
+          resolved: false,
+        }}
+        onResume={onResume}
+      />,
+    )
+
+    rerender(
+      <InterruptCard
+        interrupt={{
+          interrupt_id: 'int-plan-2',
+          kind: 'approve_plan',
+          questions: [],
+          plan: {
+            role: 'Backend Engineer',
+            seniority: '5 years',
+            remote: 'onsite',
+            location: 'Bangalore',
+            country: 'in',
+            max_days_old: 30,
+            title_variants: ['Backend Engineer', 'Node.js Developer'],
+          },
+          response_schema: {},
+          resolved: false,
+        }}
+        onResume={onResume}
+      />,
+    )
+
+    const roleInput = screen.getByLabelText(/Target Role/i) as HTMLInputElement
+    const expInput = screen.getByLabelText(/Experience \/ Seniority/i) as HTMLInputElement
+    const cityInput = screen.getByLabelText(/City \/ Location/i) as HTMLInputElement
+    expect(roleInput.value).toBe('Backend Engineer')
+    expect(roleInput.placeholder).toBe('Backend Engineer')
+    expect(expInput.value).toBe('5 years')
+    expect(expInput.placeholder).toBe('5 years')
+    expect(cityInput.value).toBe('Bangalore')
+    expect(cityInput.placeholder).toBe('Bangalore')
+  })
 })
