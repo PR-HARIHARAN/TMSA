@@ -1,0 +1,122 @@
+Talent Market Scout Agent
+==========================================
+
+1. What This Agent Does
+-----------------------
+The Talent Market Scout Agent takes a hiring request (role, location, optional
+seniority/experience, work mode, and currency) and produces an evidence-backed
+market brief in JSON and Markdown. Every count, salary band, skill rank, and
+outlook label comes from real Adzuna job postings rather than model guesses.
+
+
+2. Graph Architecture & State Design
+------------------------------------
+The LangGraph workflow in backend/src/talent_scout/graph/builder.py flows
+through clear, single-purpose nodes:
+
+  general_chat -> intake_request -> assess_request
+  assess_request -> [unclear] ask_user (interrupt) -> assess_request
+  assess_request -> [clear] plan_search -> approve_plan (interrupt) -> fetch_postings
+  fetch_postings -> check_sufficiency
+  check_sufficiency -> [too few, retries < 2] broaden_search -> fetch_postings
+  check_sufficiency -> [enough or retries used] dispatch_batches
+  dispatch_batches -> (Send) analyse_batch x N -> merge_analysis
+  merge_analysis -> compute_stats -> write_brief -> validate_brief
+  validate_brief -> [invalid, retries left] write_brief
+  validate_brief -> [valid or retries used] finalize
+
+Key AgentState fields and reducers (backend/src/talent_scout/state.py):
+- request (HiringRequest, overwrite): validated hiring request updated after
+  clarification or plan edits.
+- assessment (RequestAssessment, overwrite): clear/unclear decision, questions,
+  and any resolved role/location/experience fields extracted from Q&A.
+- questions, answers, assumptions, warnings, fetch_log (lists, operator.add):
+  append-only logs carried into run_notes so every decision is auditable.
+- clarify_rounds, retries_used, brief_attempts (int, overwrite): loop caps so
+  clarification (max 2), broadening (max 2), and validation retries (max 2)
+  always terminate.
+- postings (list[Posting], custom merge_postings reducer): merges pages and
+  deduplicates by Adzuna ID and content fingerprint (title + company + location
+  + snippet hash).
+- batch_results (list[BatchAnalysis], operator.add): collects parallel Send
+  worker outputs safely without overwrites.
+- stats (MarketStats, overwrite): single deterministic source of truth for all
+  numbers in the brief.
+- brief (MarketBrief, overwrite): final Pydantic-validated brief with
+  evidence_index.
+
+
+3. Human-in-the-Loop (HITL) & Persistence
+-----------------------------------------
+- Pause 1 (ask_user): triggers when the role or location is too broad (for
+  example "Senior Engineer" or "Texas"). It pauses with LangGraph interrupt(),
+  asks up to 3 questions (focusing on role, city/work mode, and years of
+  experience — never salary), and resumes via Command(resume=...) on the same
+  thread_id. Free-text answers update HiringRequest directly so search uses the
+  clarified role rather than the old ambiguous one.
+- Pause 2 (approve_plan): shows target role, experience, city, work mode, title
+  variants, and lookback days before hitting Adzuna. Users can edit any field
+  in the form or type natural-language edit instructions.
+- Both interrupt nodes do no external API calls before interrupt(), so LangGraph
+  restarting the node on resume is safe and idempotent.
+- In production, state checkpoints persist in Supabase Postgres (with SQLite and
+  in-memory backends available for local CLI and tests).
+
+
+4. Why Python Computes Numbers Instead of the LLM
+-------------------------------------------------
+LLMs are good at reading noisy job titles/snippets and writing clear summaries,
+but bad at counting and arithmetic. In this agent:
+- The LLM is only used to judge subtle ambiguity, suggest title variants,
+  decide which search_jobs pages to fetch, extract per-posting relevance/skills
+  (with no tools bound and XML-escaped posting delimiters), and write brief prose.
+- Python computes all numbers deterministically in backend/src/talent_scout/analysis/:
+  - Relevance pre-filter excludes off-role titles before batch LLM extraction.
+  - Salary stats exclude predicted salaries (salary_is_predicted=True), convert
+    hourly/daily/monthly pay to annual with recorded assumptions, trim IQR
+    outliers, and compute median and Q1-Q3 quartiles (inclusive method).
+  - Skills are canonicalized via an alias table + fuzzy match and counted once
+    per posting.
+  - Hiring outlook ("Favourable", "Competitive", "Hard to fill") and insight
+    confidence ("High", "Medium", "Low", with automatic downgrades for broadened
+    searches, failed batches, snippet-only extraction, or >25% converted pay)
+    are scored purely in Python.
+  - validate_brief checks that brief numbers and outlook match MarketStats and
+    every insight points to real posting IDs in evidence_index.
+
+
+5. Reliability & Failure Handling
+---------------------------------
+- Adzuna API: wrapped with httpx timeouts, tenacity retries honoring Retry-After
+  on 429/5xx, token-bucket rate limiting, TTL query caching, a per-run call
+  budget, a circuit breaker, and fast-fail on 401/403 auth errors.
+- Groq LLM calls: prefers native json_schema output with json_mode and
+  function_calling fallbacks. On 429 rate limits, it rotates across models
+  (openai/gpt-oss-20b / openai/gpt-oss-120b) and configured Groq API keys,
+  shows a live wait banner in the UI, waits up to 30s, retries, and displays
+  a green recovery notice once succeeded.
+- Batch isolation: if a batch fails or hits its time budget, already-extracted
+  postings are kept and Python deterministic extraction fills the rest.
+- Brief fallback: if the LLM fails or omits recommendations, deterministic
+  templates build a valid brief so runs degrade gracefully instead of crashing.
+
+
+6. Honest Limitations & What I Would Build Next
+-----------------------------------------------
+Limitations:
+- Demand-side only: Adzuna shows open job postings, not candidate supply or
+  applicant volume, so "hiring outlook" is a demand-side proxy.
+- Snippet-only text: Adzuna /search returns ~500-character snippets rather than
+  full job descriptions, so skill counts undercount skills listed later in a
+  posting (captured by the skill confidence downgrade).
+- Predicted salaries excluded: markets with low advertised pay disclosure show
+  low compensation confidence or "Undisclosed".
+- Free-tier quotas: Groq on-demand TPM/OTPM limits (e.g. 8,000 TPM) slow down
+  large 200-posting runs unless multiple API keys or higher tiers are used.
+
+What I would build next:
+- LangGraph Store integration to remember user defaults (preferred currency,
+  default lookback days, saved locations) across conversations.
+- Redis / Postgres LISTEN-NOTIFY event bus for multi-worker API scaling.
+- Automated Playwright end-to-end UI tests running in CI against SimulatedRuntime.
+
